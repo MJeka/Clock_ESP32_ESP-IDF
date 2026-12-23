@@ -39,7 +39,7 @@ ProviderOM weather_provider;
 // =============================================================================
 // ПЕРЕМЕННЫЕ ДАННЫХ
 // =============================================================================
-char ssid[32] = "";
+char ssid[33] = ""; // До 32 символов имени сети по стандарту 802.11 + завершающий ноль
 char password[64] = "";
 String apName;
 char weather_city[64] = "";
@@ -53,6 +53,7 @@ uint32_t lastReconnectAttempt = 0; // Время последней попытк
 unsigned long lastUpdateTime = 0;
 unsigned long lastWeatherCheck = 0;
 const unsigned long weatherInterval = 15 * 60 * 1000; // 15 мин * 60 сек * 1000 мс = 900 000 мс
+const unsigned long weatherRetryInterval = 2 * 60 * 1000; // Повтор после неудачного запроса: 2 мин * 60 сек * 1000 мс = 120 000 мс
 uint32_t configTimeout = 15 * 60 * 1000;  // Таймер автоперезагрузки в режиме точки доступа 15 мин * 60 сек * 1000 мс = 900 000 мс
 bool isConfigMode = false;    // Флаг активного режима настройки
 uint32_t configStartTime = 0; // Время запуска режима AP
@@ -81,6 +82,8 @@ int nightStartHour = 22;  /**< Час перехода в ночной режи�
 int nightEndHour = 7;     /**< Час возврата в дневной режим (0-23) */
 
 // Состояние погоды
+bool weather_has_data = false; /**< Получены ли достоверные метеоданные хотя бы один раз */
+bool weather_last_ok = false;  /**< Успешен ли последний запрос погоды (определяет интервал повтора) */
 float current_temp = 0.0;
 int current_humidity = 0;
 int current_pressure = 0;
@@ -220,7 +223,11 @@ void fetch_weather() {
   // Запрос данных через провайдер
   weather_data data = weather_provider.fetch_current(weather_lat, weather_lon);
 
+  // Фиксация результата: при ошибке следующий запрос выполнится раньше
+  weather_last_ok = data.is_valid;
+
   if (data.is_valid) {
+    weather_has_data = true;
     // Обновление глобальных переменных состояния
     current_temp = data.temperature;
     current_humidity = data.humidity;
@@ -229,7 +236,7 @@ void fetch_weather() {
     
     // Фиксация времени последнего обновления (Дата и время)
     struct tm ti;
-    if (getLocalTime(&ti)) {
+    if (getLocalTime(&ti, TIME_WAIT_MS)) {
       char buf[32];
       snprintf(buf, sizeof(buf), "%02d.%02d.%d %02d:%02d:%02d", 
                ti.tm_mday, ti.tm_mon + 1, ti.tm_year + 1900,
@@ -263,7 +270,7 @@ void update_ui_elements(bool force) {
   static int last_drawn_day = -1;
 
   // Попытка получения локального времени из системного стека
-  if (getLocalTime(&timeinfo)) {
+  if (getLocalTime(&timeinfo, TIME_WAIT_MS)) {
 
     // Выполнение логики только при смене минуты для минимизации нагрузки на CPU
     if (force || timeinfo.tm_min != last_drawn_min) {
@@ -305,9 +312,15 @@ void update_ui_elements(bool force) {
        * так как данные записываются в виджеты последовательно до выхода из
        * контекста функции.
        */
-      dtostrf(current_temp, 4, 1, buf_tmp);
-      lv_label_set_text_fmt(ui_uiLabelTemp1, "%s °C", buf_tmp);
-      lv_label_set_text_fmt(ui_uiLabelHumidity1, "%d %%", current_humidity);
+      if (weather_has_data) {
+        dtostrf(current_temp, 4, 1, buf_tmp);
+        lv_label_set_text_fmt(ui_uiLabelTemp1, "%s °C", buf_tmp);
+        lv_label_set_text_fmt(ui_uiLabelHumidity1, "%d %%", current_humidity);
+      } else {
+        // Данных еще не было: выводим прочерки вместо недостоверных нулей
+        lv_label_set_text(ui_uiLabelTemp1, "-- °C");
+        lv_label_set_text(ui_uiLabelHumidity1, "-- %");
+      }
       // lv_label_set_text_fmt(ui_uiLabelPressure1, "%d mm", current_pressure);
 
       // Принудительный запуск цикла отрисовки LVGL для немедленного отображения
@@ -332,7 +345,7 @@ void update_ui_elements(bool force) {
 void check_brightness(struct tm *timeinfo) {
   struct tm timeinfo_local;
   if (timeinfo == nullptr) {
-    if (!getLocalTime(&timeinfo_local))
+    if (!getLocalTime(&timeinfo_local, TIME_WAIT_MS))
       return;
     timeinfo = &timeinfo_local;
   }
@@ -408,8 +421,8 @@ void handle_network_tasks(uint32_t now, int current_wifi_status) {
     if (current_wifi_status == WL_CONNECTED) {
       // Если Wi-Fi подключен — здесь может работать ваша основная логика
 
-      // Данные: Запрос погоды по заданному интервалу
-      if (now - lastWeatherCheck > weatherInterval) {
+      // Данные: Запрос погоды по заданному интервалу (после ошибки - по укороченному)
+      if (now - lastWeatherCheck > (weather_last_ok ? weatherInterval : weatherRetryInterval)) {
         fetch_weather();
 
         // Обновляем экран сразу после получения новых данных о погоде.
@@ -534,7 +547,9 @@ void sync_system_time(const char *ip_str) {
 
   int ntp_retry = 0;
   struct tm ti;
-  while (!getLocalTime(&ti) && ntp_retry < 10) {
+  // Максимальное ожидание: 30 попыток * 500 мс = 15 секунд. Если время не получено,
+  // SNTP продолжит синхронизацию в фоне, а часы обновятся из loop()
+  while (!getLocalTime(&ti, TIME_WAIT_MS) && ntp_retry < 30) {
     ArduinoOTA.handle(); // Позволит прошить устройство, даже если NTP завис
     lv_timer_handler();
     delay(500);
@@ -692,7 +707,12 @@ void loop() {
    * отрисовку (lv_label_set_text) только при фактической смене минуты.
    */
   if (now - lastUpdateTime > 1000) {
-    update_ui_elements();
+    if (isConfigMode) {
+      // Основной экран закрыт слоем настройки: обновляем только яркость
+      check_brightness();
+    } else {
+      update_ui_elements();
+    }
     lastUpdateTime = now;
   }
 

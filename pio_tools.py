@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import os
+import re
 import shutil
 from SCons.Script import Import
 
@@ -7,6 +8,16 @@ from SCons.Script import Import
 Import("env")
 
 # --- 1. АВТОМАТИЗАЦИЯ ПАРОЛЯ OTA ---
+def read_ota_password(env):
+    # Читаем OTA_PASSWORD из include/secrets.h (файл не хранится в git)
+    secrets_path = os.path.join(env.subst("$PROJECT_DIR"), "include", "secrets.h")
+    try:
+        with open(secrets_path, encoding="utf-8") as f:
+            match = re.search(r'^\s*#define\s+OTA_PASSWORD\s+"([^"]*)"', f.read(), re.MULTILINE)
+    except OSError:
+        return None
+    return match.group(1) if match else None
+
 def update_ota_flags(source, target, env, *args, **kwargs):
     # Проверяем, какой протокол загрузки используется в данный момент
     # Если протокол НЕ 'espota', просто выходим из функции без добавления флагов
@@ -15,8 +26,13 @@ def update_ota_flags(source, target, env, *args, **kwargs):
         return
 
     # Берем тот же пароль, что в secrets.h
-    ota_pass = "REMOVED" 
-    print(f"\033[92m[OTA] Setting auth password: {ota_pass}\033[0m")
+    ota_pass = read_ota_password(env)
+    if not ota_pass:
+        print("\033[91m[ERROR] OTA_PASSWORD not found in include/secrets.h\033[0m")
+        return 1  # Ненулевой код останавливает загрузку
+
+    # Сам пароль в консоль не выводим
+    print("\033[92m[OTA] Auth password loaded from secrets.h\033[0m")
     
     # Добавляем флаг авторизации только для протокола OTA
     env.Append(UPLOADERFLAGS=[f"--auth={ota_pass}"])
@@ -26,7 +42,8 @@ def copy_firmware_to_root(source, target, env):
     # Получаем путь к директории проекта для копирования скомпилированного файла
     project_dir = env.get("PROJECT_DIR")
     destination = os.path.join(project_dir, "firmware.bin")
-    bin_path = str(source[0])
+    # target[0] - собранный .bin, source[0] - исходный .elf (для прошивки не подходит)
+    bin_path = str(target[0])
     
     try:
         # Пытаемся скопировать файл прошивки в корень проекта

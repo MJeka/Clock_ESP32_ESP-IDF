@@ -20,7 +20,7 @@
 extern WebServer server;
 extern DNSServer dnsServer;
 extern Preferences preferences;
-extern char ssid[32];
+extern char ssid[33];
 extern char password[64];
 extern char weather_city[64];
 extern float weather_lat;
@@ -41,6 +41,14 @@ extern uint32_t configTimeout;
 extern bool isConfigMode;
 extern uint32_t configStartTime;
 extern uint32_t lastDisplayUpdate;
+extern uint32_t lastReconnectAttempt;
+extern const uint32_t reconnectInterval;
+
+/**
+ * Предел ожидания системного времени (мс). По умолчанию getLocalTime() ждет до
+ * 5000 мс, что блокирует loop(), пока время не синхронизировано.
+ */
+const uint32_t TIME_WAIT_MS = 10;
 
 // =============================================================================
 // ЛОГИРОВАНИЕ И ИНТЕРФЕЙС
@@ -52,7 +60,7 @@ extern uint32_t lastDisplayUpdate;
  */
 void logInfo(const char *format, ...) {
   struct tm timeinfo;
-  if (getLocalTime(&timeinfo)) {
+  if (getLocalTime(&timeinfo, TIME_WAIT_MS)) {
     char timeStamp[20];
     strftime(timeStamp, sizeof(timeStamp), "%H:%M:%S", &timeinfo);
     Serial.printf("[%s] ", timeStamp);
@@ -269,6 +277,28 @@ String scanNetworks() {
 // =============================================================================
 
 /**
+ * @brief Читает целочисленный параметр запроса с проверкой значения.
+ * @param name Имя параметра формы.
+ * @param current Текущее значение (возвращается, если поле пустое или не число).
+ * @param min_value Минимально допустимое значение.
+ * @param max_value Максимально допустимое значение.
+ * @return Проверенное значение в пределах [min_value, max_value].
+ */
+int getIntArg(const char *name, int current, int min_value, int max_value) {
+  String value = server.arg(name);
+  value.trim();
+
+  char *end = nullptr; // Указатель на первый неразобранный символ
+  long parsed = strtol(value.c_str(), &end, 10); // 10 - десятичная система
+
+  // Пустая строка или посторонние символы: сохраняем текущее значение
+  if (value.length() == 0 || *end != '\0')
+    return current;
+
+  return (int)constrain(parsed, (long)min_value, (long)max_value);
+}
+
+/**
  * @brief Обработчик сохранения настроек через веб-интерфейс.
  * Выполняет сохранение параметров в NVS и инициирует обновление состояния
  * системы.
@@ -279,10 +309,11 @@ void handleSaveSettings() {
     preferences.begin("wifi-config", false);
 
     // Настройки яркости и времени
-    dayBrightness = server.arg("d_br").toInt();
-    nightBrightness = server.arg("n_br").toInt();
-    nightStartHour = server.arg("n_st").toInt();
-    nightEndHour = server.arg("n_en").toInt();
+    // Допустимые диапазоны: яркость 0-255 (ШИМ 8 бит), часы 0-23
+    dayBrightness = getIntArg("d_br", dayBrightness, 0, 255);
+    nightBrightness = getIntArg("n_br", nightBrightness, 0, 255);
+    nightStartHour = getIntArg("n_st", nightStartHour, 0, 23);
+    nightEndHour = getIntArg("n_en", nightEndHour, 0, 23);
 
     preferences.putInt("day_br", dayBrightness);
     preferences.putInt("night_br", nightBrightness);
@@ -389,10 +420,11 @@ void setupWebHandlers() {
       preferences.putString("ssid", s);
       preferences.putString("pass", p);
       preferences.end();
-      WiFi.disconnect(true, true);
       update_screen_status("Настройки сохранены\nПерезагрузка...");
+      // Ответ отправляется до отключения Wi-Fi, иначе браузер его не получит
       server.send(200, "text/html", "OK. Rebooting...");
       delay(1000);
+      WiFi.disconnect(true, true);
       ESP.restart();
     }
   });
@@ -466,7 +498,13 @@ void setupWebHandlers() {
  * @brief Запуск точки доступа и цикл обработки запросов (режим настройки).
  */
 void startConfigMode() {
-  WiFi.mode(WIFI_AP);
+  /**
+   * Если сеть уже настроена, включаем AP+STA: точка доступа работает, а
+   * подключение к сохраненной сети повторяется в фоне (handleConfigReconnect).
+   * Автопереподключение ядра отключаем, чтобы оно не мешало клиентам AP.
+   */
+  WiFi.setAutoReconnect(false);
+  WiFi.mode(strlen(ssid) > 0 ? WIFI_AP_STA : WIFI_AP);
   WiFi.softAP(apName.c_str());
 
   // Сразу инициируем первое сканирование, чтобы к открытию страницы был кэш
@@ -476,9 +514,54 @@ void startConfigMode() {
   server.begin();
 
   configStartTime = millis(); // Засекаем время старта
+  lastReconnectAttempt = configStartTime; // Первая фоновая попытка через reconnectInterval
   isConfigMode = true;        // Активируем флаг режима настройки
 
   logInfo("Config mode initialized via AP: %s", apName.c_str());
+}
+
+/**
+ * @brief Фоновое подключение к сохраненной сети в режиме настройки.
+ * Нужно, если роутер загружается дольше часов (например, после отключения света).
+ * Пока к точке доступа подключен клиент, попытки не выполняются: они меняют
+ * радиоканал и могут прервать настройку.
+ */
+void handleConfigReconnect() {
+  static bool attemptActive = false; // Флаг незавершенной попытки подключения
+
+  // Сеть не настроена - подключаться не к чему
+  if (strlen(ssid) == 0)
+    return;
+
+  bool hasClients = WiFi.softAPgetStationNum() > 0;
+
+  if (WiFi.status() == WL_CONNECTED) {
+    // Сеть появилась: перезагрузка запускает штатную инициализацию всех служб
+    if (!hasClients) {
+      logInfo("Saved WiFi is available. Restarting...");
+      update_screen_status("Сеть найдена!\nПерезагрузка...");
+      delay(1000);
+      ESP.restart();
+    }
+    return;
+  }
+
+  if (hasClients) {
+    // Клиент открыл настройку: прерываем начатую попытку
+    if (attemptActive) {
+      WiFi.disconnect();
+      attemptActive = false;
+    }
+    return;
+  }
+
+  // Неблокирующий повтор по таймеру
+  if (millis() - lastReconnectAttempt >= reconnectInterval) {
+    logInfo("Config mode: trying saved WiFi %s", ssid);
+    WiFi.begin(ssid, password);
+    attemptActive = true;
+    lastReconnectAttempt = millis();
+  }
 }
 
 /**
@@ -514,6 +597,9 @@ void handleConfigMode() {
         apName.c_str(), m, s);
     update_screen_status(msg);
   }
+
+  // Фоновые попытки подключения к сохраненной сети
+  handleConfigReconnect();
 
   // 3. Обслуживание сетевых сервисов
   dnsServer.processNextRequest();
