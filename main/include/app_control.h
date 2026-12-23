@@ -16,6 +16,9 @@ void app_request_weather_update();
  */
 void app_set_paused(bool paused);
 
+/** @brief Приостановлен ли главный цикл. */
+bool app_is_paused();
+
 /** @brief Выполняется ли режим настройки (точка доступа). */
 bool app_is_config_mode();
 

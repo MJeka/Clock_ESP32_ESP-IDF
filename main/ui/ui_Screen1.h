@@ -24,6 +24,7 @@ extern lv_obj_t *ui_Image5;
 extern lv_obj_t *ui_Container2;
 extern lv_obj_t *ui_uiLabelWeather;
 extern lv_obj_t *ui_WiFiStatus;
+extern lv_obj_t *ui_AlertIcon;
 extern lv_obj_t *ui_Image00d;
 extern lv_obj_t *ui_Image00n;
 extern lv_obj_t *ui_Image01d;

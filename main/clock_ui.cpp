@@ -3,6 +3,8 @@
  * @brief Содержимое основного экрана: время, дата, погода, индикатор сети, яркость.
  */
 #include "clock_ui.h"
+#include "alert_icons.h"      // Значки тревоги
+#include "alerts.h"           // Воздушные тревоги
 #include "display.h"          // Яркость и защита LVGL
 #include "esp_log.h"          // Вывод в Serial
 #include "esp_timer.h"        // Время работы устройства
@@ -178,6 +180,37 @@ void update_wifi_indicator() {
   AppLock lock;
   lv_obj_set_style_bg_color(ui_WiFiStatus, lv_color_hex(colors[state]), LV_PART_MAIN | LV_STATE_DEFAULT);
   ESP_LOGI(TAG, "Network status: %s", names[state]);
+}
+
+void update_alert_icon() {
+  static int last_shown = -1; // Последнее выведенное состояние
+
+  alerts_info_t info = alerts_get();
+  int shown = info.state * 100 + info.level * 10 + info.threat; // Состояние одним числом
+  if (shown == last_shown)
+    return;
+  last_shown = shown;
+
+  AppLock lock;
+  const lv_img_dsc_t *image = nullptr; // nullptr - значок не нужен
+  uint32_t color = 0x808080;           // Серый: данных нет
+  if (info.state == ALERTS_NO_DATA || info.state == ALERTS_REJECTED) {
+    image = &alert_icon_unknown;
+  } else if (info.state == ALERTS_OK && info.level != ALERT_NONE) {
+    bool red = info.level == ALERT_RED;
+    color = red ? 0xFF0000 : 0xFFA500; // Красный или оранжевый
+    // Если вид угрозы не указан: желтый уровень - дрон, красный - ракета
+    bool missile = info.threat == THREAT_MISSILE || (info.threat == THREAT_UNKNOWN && red);
+    image = missile ? &alert_icon_missile : &alert_icon_drone;
+  }
+
+  if (image != nullptr) {
+    lv_img_set_src(ui_AlertIcon, image);
+    lv_obj_set_style_img_recolor(ui_AlertIcon, lv_color_hex(color), LV_PART_MAIN);
+    lv_obj_clear_flag(ui_AlertIcon, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(ui_AlertIcon, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 void handle_weather_test() {

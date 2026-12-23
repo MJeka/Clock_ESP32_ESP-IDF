@@ -4,6 +4,7 @@ ui_comp_hook.c
 ui_helpers.c
 ui_img_thermometer_30_png.c
 ui_img_1191103926.c
+ui_img_alert_drone_32_png.c
 ui_img_00d_75_png.c
 ui_img_00n_75_png.c
 ui_img_01d_75_png.c

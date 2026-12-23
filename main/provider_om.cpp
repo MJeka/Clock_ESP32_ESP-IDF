@@ -3,13 +3,11 @@
  * @brief Провайдер данных для сервиса Open-Meteo (open-meteo.com).
  */
 #include "provider_om.h"
-#include "esp_crt_bundle.h"  // Корневые сертификаты для HTTPS
-#include "esp_http_client.h" // HTTP-клиент
-#include "esp_log.h"         // Вывод в Serial
-#include <string>            // Текст ответа
+#include "esp_log.h"      // Вывод в Serial
+#include "https_client.h" // Запросы HTTPS
+#include <string>         // Текст ответа
 
 static const char *TAG = "WEATHER";
-static const int TIMEOUT_MS = 5000;         // Ожидание ответа сервера: 5 с
 static const size_t MAX_RESPONSE = 4 * 1024; // Предел ответа: 4 КБ (обычно менее 1 КБ)
 
 /**
@@ -19,36 +17,16 @@ static const size_t MAX_RESPONSE = 4 * 1024; // Предел ответа: 4 К�
  * @return true, если получен полный ответ с кодом 200.
  */
 static bool http_get(const char *url, std::string &body) {
-  esp_http_client_config_t config = {};
-  config.url = url;
-  config.timeout_ms = TIMEOUT_MS;
-  config.crt_bundle_attach = esp_crt_bundle_attach;
-
-  esp_http_client_handle_t client = esp_http_client_init(&config);
-  if (client == nullptr) {
-    ESP_LOGE(TAG, "HTTP client init failed");
-    return false;
-  }
-
-  bool ok = false;
-  esp_err_t err = esp_http_client_open(client, 0); // 0 - запрос без тела
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "Connection failed: %s", esp_err_to_name(err));
-  } else if (esp_http_client_fetch_headers(client) < 0) {
-    ESP_LOGE(TAG, "No response from server");
-  } else if (int status = esp_http_client_get_status_code(client); status != 200) {
-    ESP_LOGE(TAG, "HTTP code %d", status);
-  } else {
-    char chunk[256]; // Часть ответа
-    int length;
-    while ((length = esp_http_client_read(client, chunk, sizeof(chunk))) > 0 && body.size() < MAX_RESPONSE)
-      body.append(chunk, length);
-    ok = length == 0 && esp_http_client_is_complete_data_received(client);
-    if (!ok)
+  bool complete = false; // Получен ли ответ целиком
+  int status = https_get(url, nullptr, [&](HttpsBody &response) {
+    int value;
+    while (body.size() < MAX_RESPONSE && (value = response.read()) >= 0)
+      body += (char)value;
+    complete = response.is_complete();
+    if (!complete)
       ESP_LOGE(TAG, "Response is incomplete, %u bytes received", (unsigned)body.size());
-  }
-  esp_http_client_cleanup(client);
-  return ok;
+  });
+  return status == 200 && complete;
 }
 
 /**

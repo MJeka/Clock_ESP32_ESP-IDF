@@ -5,7 +5,7 @@
 
 #include "ui.h"
 
-lv_obj_t *ui_Screen1 = NULL;lv_obj_t *ui_uiLabelTime1 = NULL;lv_obj_t *ui_uiLabelDate1 = NULL;lv_obj_t *ui_uiLabelDay1 = NULL;lv_obj_t *ui_uiLabelTemp1 = NULL;lv_obj_t *ui_uiLabelHumidity1 = NULL;lv_obj_t *ui_Image4 = NULL;lv_obj_t *ui_Image5 = NULL;lv_obj_t *ui_Container2 = NULL;lv_obj_t *ui_uiLabelWeather = NULL;lv_obj_t *ui_WiFiStatus = NULL;lv_obj_t *ui_Image00d = NULL;lv_obj_t *ui_Image00n = NULL;lv_obj_t *ui_Image01d = NULL;lv_obj_t *ui_Image01n = NULL;lv_obj_t *ui_Image02 = NULL;lv_obj_t *ui_Image03 = NULL;lv_obj_t *ui_Image45 = NULL;lv_obj_t *ui_Image48 = NULL;lv_obj_t *ui_Image515561 = NULL;lv_obj_t *ui_Image56576667 = NULL;lv_obj_t *ui_Image63 = NULL;lv_obj_t *ui_Image658082 = NULL;lv_obj_t *ui_Image8586 = NULL;lv_obj_t *ui_Image95 = NULL;lv_obj_t *ui_Image9699 = NULL;lv_obj_t *ui_Image7177 = NULL;
+lv_obj_t *ui_Screen1 = NULL;lv_obj_t *ui_uiLabelTime1 = NULL;lv_obj_t *ui_uiLabelDate1 = NULL;lv_obj_t *ui_uiLabelDay1 = NULL;lv_obj_t *ui_uiLabelTemp1 = NULL;lv_obj_t *ui_uiLabelHumidity1 = NULL;lv_obj_t *ui_Image4 = NULL;lv_obj_t *ui_Image5 = NULL;lv_obj_t *ui_Container2 = NULL;lv_obj_t *ui_uiLabelWeather = NULL;lv_obj_t *ui_WiFiStatus = NULL;lv_obj_t *ui_AlertIcon = NULL;lv_obj_t *ui_Image00d = NULL;lv_obj_t *ui_Image00n = NULL;lv_obj_t *ui_Image01d = NULL;lv_obj_t *ui_Image01n = NULL;lv_obj_t *ui_Image02 = NULL;lv_obj_t *ui_Image03 = NULL;lv_obj_t *ui_Image45 = NULL;lv_obj_t *ui_Image48 = NULL;lv_obj_t *ui_Image515561 = NULL;lv_obj_t *ui_Image56576667 = NULL;lv_obj_t *ui_Image63 = NULL;lv_obj_t *ui_Image658082 = NULL;lv_obj_t *ui_Image8586 = NULL;lv_obj_t *ui_Image95 = NULL;lv_obj_t *ui_Image9699 = NULL;lv_obj_t *ui_Image7177 = NULL;
 // event funtions
 
 // build funtions
@@ -132,6 +132,18 @@ lv_obj_set_align( ui_WiFiStatus, LV_ALIGN_CENTER );
 lv_obj_clear_flag( ui_WiFiStatus, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE );    /// Flags
 lv_obj_set_style_bg_color(ui_WiFiStatus, lv_color_hex(0x333333), LV_PART_MAIN | LV_STATE_DEFAULT );
 lv_obj_set_style_bg_opa(ui_WiFiStatus, 255, LV_PART_MAIN| LV_STATE_DEFAULT);
+
+ui_AlertIcon = lv_img_create(ui_Screen1);
+lv_img_set_src(ui_AlertIcon, &ui_img_alert_drone_32_png);
+lv_obj_set_width( ui_AlertIcon, LV_SIZE_CONTENT);  /// 32
+lv_obj_set_height( ui_AlertIcon, LV_SIZE_CONTENT);   /// 32
+lv_obj_set_x( ui_AlertIcon, 134 );
+lv_obj_set_y( ui_AlertIcon, 15 );
+lv_obj_set_align( ui_AlertIcon, LV_ALIGN_CENTER );
+lv_obj_add_flag( ui_AlertIcon, LV_OBJ_FLAG_ADV_HITTEST );   /// Flags
+lv_obj_clear_flag( ui_AlertIcon, LV_OBJ_FLAG_SCROLLABLE );    /// Flags
+lv_obj_set_style_img_recolor(ui_AlertIcon, lv_color_hex(0xFFA500), LV_PART_MAIN| LV_STATE_DEFAULT );
+lv_obj_set_style_img_recolor_opa(ui_AlertIcon, 255, LV_PART_MAIN| LV_STATE_DEFAULT);
 
 ui_Image00d = lv_img_create(ui_Screen1);
 lv_img_set_src(ui_Image00d, &ui_img_00d_75_png);
@@ -279,6 +291,7 @@ ui_Image5= NULL;
 ui_Container2= NULL;
 ui_uiLabelWeather= NULL;
 ui_WiFiStatus= NULL;
+ui_AlertIcon= NULL;
 ui_Image00d= NULL;
 ui_Image00n= NULL;
 ui_Image01d= NULL;

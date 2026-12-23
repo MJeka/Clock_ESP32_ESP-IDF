@@ -2,6 +2,7 @@
  * @file main.cpp
  * @brief Запуск часов, режим настройки, рабочий режим и главный цикл.
  */
+#include "alerts.h"            // Воздушные тревоги
 #include "app_control.h"       // Обращения из веб-сервера
 #include "clock_ui.h"          // Основной экран
 #include "display.h"           // Дисплей и заставка
@@ -14,6 +15,7 @@
 #include "freertos/semphr.h"   // Семафоры
 #include "freertos/task.h"     // Задачи и паузы
 #include "http_server.h"       // Веб-интерфейс
+#include "https_client.h"      // Запросы HTTPS
 #include "internet_check.h"    // Проверка интернета
 #include "mdns.h"              // Имя Clock-ESP32.local
 #include "ota_manager.h"       // Подтверждение новой прошивки
@@ -59,6 +61,8 @@ static uint32_t millis() { return (uint32_t)(esp_timer_get_time() / 1000); }
 static void delay_ms(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
 
 void app_set_paused(bool paused) { s_paused = paused; }
+
+bool app_is_paused() { return s_paused; }
 
 bool app_is_config_mode() { return s_config_mode; }
 
@@ -127,7 +131,9 @@ static void start_online_mode() {
   refresh_weather();
   delay_ms(1000);
 
+  alerts_start(); // После погоды: запросы не мешают друг другу
   update_wifi_indicator();
+  update_alert_icon();
   update_ui_elements(true); // Экран заполняется до снятия заставки
 
   update_screen_statusf("Система готова!\nIP: %s\n\n\nv. %s", ip.c_str(), BUILD_VERSION);
@@ -239,6 +245,8 @@ static void main_loop() {
     handle_network_tasks();
 
   update_wifi_indicator();
+  if (!s_config_mode)
+    update_alert_icon();
 
   if (millis() - last_update >= 1000) { // Раз в секунду
     last_update = millis();
@@ -271,6 +279,7 @@ extern "C" void app_main() {
   tzset();
   s_weather_done = xSemaphoreCreateBinary();
 
+  https_init();
   settings_load();
   display_init(settings.day_brightness);
   update_screen_statusf("Инициализация...\n\n\nv. %s", BUILD_VERSION);

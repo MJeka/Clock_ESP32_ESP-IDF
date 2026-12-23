@@ -154,7 +154,7 @@ static const char WEB_STYLE[] = R"=====(
 )=====";
 
 void write_index_page(PageWriter &s, const device_settings_t &settings, const std::string &networks,
-                      int wmo_code, const std::string &last_update) {
+                      int wmo_code, const std::string &last_update, const char *alert_text) {
   s += "<html><head><meta charset='UTF-8'>";
   s += "<link rel='icon' href='data:image/svg+xml,<svg "
        "xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text "
@@ -220,7 +220,8 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const st
   // Просто отображаем код иконки из переменной wmo_code и время последнего запроса
   s += "<div style='text-align:center; color:#888; margin-bottom:10px; font-size:14px;'>";
   s += "Код погоды (WMO): " + std::to_string(wmo_code) + "<br>";
-  s += "Обновлено: " + last_update + "</div>";
+  s += "Обновлено: " + last_update + "<br>";
+  s += std::string("Воздушная тревога: ") + alert_text + "</div>";
 
   // --- КНОПКА ПЕРЕЗАГРУЗКИ В САМОМ НИЗУ ---
   s += "<button class='btn-reboot' onclick='if(confirm(\"Перезагрузить "

@@ -37,8 +37,9 @@ private:
  * @param networks Список сетей в виде тегов <option>.
  * @param wmo_code Код погоды (WMO) или -1, если данных еще нет.
  * @param last_update Время последнего обновления погоды.
+ * @param alert_text Состояние воздушной тревоги.
  */
 void write_index_page(PageWriter &s, const device_settings_t &settings, const std::string &networks,
-                      int wmo_code, const std::string &last_update);
+                      int wmo_code, const std::string &last_update, const char *alert_text);
 
 #endif // WEB_PAGES_H

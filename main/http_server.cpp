@@ -3,6 +3,7 @@
  * @brief Веб-сервер настройки устройства.
  */
 #include "http_server.h"
+#include "alerts.h"            // Состояние воздушной тревоги
 #include "app_control.h"       // Запрос погоды у главного цикла
 #include "clock_ui.h"          // Данные погоды и яркость
 #include "display.h"           // Сообщения на экране и защита общих данных
@@ -64,7 +65,8 @@ static esp_err_t handle_root(httpd_req_t *req) {
   }
   httpd_resp_set_type(req, "text/html");
   PageWriter page(req);
-  write_index_page(page, current, wifi_get_network_options(), get_weather_code(), get_weather_update_time());
+  write_index_page(page, current, wifi_get_network_options(), get_weather_code(), get_weather_update_time(),
+                   alerts_describe(alerts_get()));
   return page.finish();
 }
 

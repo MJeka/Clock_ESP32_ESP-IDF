@@ -26,6 +26,7 @@ extern lv_obj_t *ui____initial_actions0;
 // IMAGES AND IMAGE SETS
 LV_IMG_DECLARE( ui_img_thermometer_30_png);   // assets/thermometer_30.png
 LV_IMG_DECLARE( ui_img_1191103926);   // assets/water-percent_30.png
+LV_IMG_DECLARE( ui_img_alert_drone_32_png);   // assets/alert_drone_32.png
 LV_IMG_DECLARE( ui_img_00d_75_png);   // assets/00d_75.png
 LV_IMG_DECLARE( ui_img_00n_75_png);   // assets/00n_75.png
 LV_IMG_DECLARE( ui_img_01d_75_png);   // assets/01d_75.png

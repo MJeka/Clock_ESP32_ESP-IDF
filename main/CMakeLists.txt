@@ -9,6 +9,10 @@ idf_component_register(
         "clock_ui.cpp"        # Время, дата, погода, индикатор сети, яркость
         "ui_weather.cpp"      # Соответствие кодов погоды и иконок
         "provider_om.cpp"     # Запрос погоды Open-Meteo
+        "https_client.cpp"    # Запросы HTTPS
+        "alerts.cpp"          # Опрос сервиса воздушных тревог
+        "alerts_parser.cpp"   # Разбор ответов сервиса тревог
+        "alert_icons.c"       # Значки тревоги
         "wifi_manager.cpp"    # Подключение к Wi-Fi, точка доступа, поиск сетей
         "dns_server.cpp"      # DNS для автоматического открытия страницы настройки
         "internet_check.cpp"  # Фоновая проверка доступности интернета
