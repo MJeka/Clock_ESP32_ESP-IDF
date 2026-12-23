@@ -36,6 +36,7 @@ extern int nightStartHour;
 extern int nightEndHour;
 extern void check_brightness(struct tm *timeinfo = nullptr);
 extern void fetch_weather();
+extern void start_online_mode(bool register_handlers = true);
 extern void update_ui_elements(bool force = false);
 extern uint32_t configTimeout;
 extern bool isConfigMode;
@@ -536,12 +537,15 @@ void handleConfigReconnect() {
   bool hasClients = WiFi.softAPgetStationNum() > 0;
 
   if (WiFi.status() == WL_CONNECTED) {
-    // Сеть появилась: перезагрузка запускает штатную инициализацию всех служб
+    // Сеть появилась: закрываем точку доступа и запускаем рабочий режим без перезагрузки
     if (!hasClients) {
-      logInfo("Saved WiFi is available. Restarting...");
-      update_screen_status("Сеть найдена!\nПерезагрузка...");
-      delay(1000);
-      ESP.restart();
+      logInfo("Saved WiFi is available. Leaving config mode");
+      attemptActive = false;
+      isConfigMode = false;
+      dnsServer.stop();
+      WiFi.softAPdisconnect(true); // true - выключить интерфейс точки доступа
+      WiFi.setAutoReconnect(true);
+      start_online_mode(false); // Обработчики уже зарегистрированы при запуске AP
     }
     return;
   }
@@ -600,6 +604,8 @@ void handleConfigMode() {
 
   // Фоновые попытки подключения к сохраненной сети
   handleConfigReconnect();
+  if (!isConfigMode)
+    return; // Режим настройки завершен: сеть найдена
 
   // 3. Обслуживание сетевых сервисов
   dnsServer.processNextRequest();

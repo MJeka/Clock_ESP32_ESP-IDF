@@ -336,6 +336,13 @@ void update_ui_elements(bool force) {
   } else {
     // Регистрация сбоя получения времени (вероятная проблема синхронизации NTP)
     logInfo("Time error: getLocalTime failed");
+
+    // Время еще ни разу не получено (нет интернета): прочерки вместо пустого экрана
+    if (last_drawn_min == -1) {
+      lv_label_set_text(ui_uiLabelTime1, "--:--");
+      lv_label_set_text(ui_uiLabelTemp1, "-- °C");
+      lv_label_set_text(ui_uiLabelHumidity1, "-- %");
+    }
   }
 }
 
@@ -543,6 +550,15 @@ void sync_system_time(const char *ip_str) {
   snprintf(msg, sizeof(msg), "Синхронизация времени...\nIP: %s\n\n\nv. %s", ip_str, BUILD_VERSION);
   update_screen_status(msg);
 
+  /**
+   * Обход ошибки Arduino Core 3.3.7: первый вызов hostByName() после получения IP
+   * очищает кэш DNS без блокировки сетевого стека. Если в этот момент SNTP ждет
+   * ответа DNS (нет интернета), устройство аварийно перезагружается. Поэтому
+   * первый вызов выполняем до запуска SNTP; "localhost" не требует интернета.
+   */
+  IPAddress dns_warmup; // Результат не используется
+  WiFi.hostByName("localhost", dns_warmup);
+
   configTzTime(TZ_INFO, ntpServer, ntpServer2);
 
   int ntp_retry = 0;
@@ -581,6 +597,46 @@ void finalize_ui_startup(const char *ip_str) {
   lv_refr_now(NULL);
 
   logInfo("System Ready and Interface Visible!");
+}
+
+/**
+ * @brief Запуск рабочего режима после подключения к Wi-Fi.
+ * Вызывается из setup() и при выходе из режима настройки без перезагрузки.
+ * @param register_handlers false, если веб-обработчики уже зарегистрированы.
+ */
+void start_online_mode(bool register_handlers) {
+  IPAddress ip = WiFi.localIP();
+  char ip_str[20];
+  strncpy(ip_str, ip.toString().c_str(), sizeof(ip_str));
+
+  char msg[128];
+  snprintf(msg, sizeof(msg), "Сеть подключена!\nIP: %s\n\n\nv. %s", ip_str, BUILD_VERSION);
+  logInfo("IP - %s", ip_str);
+  update_screen_status(msg);
+  delay(1000);
+
+  // Инициализация сетевых служб
+  setupOTA();
+  server.begin();
+  if (register_handlers) {
+    setupWebHandlers();
+  }
+
+  // Синхронизация времени
+  sync_system_time(ip_str);
+  delay(1000);
+
+  // Обновление погоды
+  snprintf(msg, sizeof(msg), "Обновление погоды...\nIP: %s\n\n\nv. %s", ip_str, BUILD_VERSION);
+  update_screen_status(msg);
+  fetch_weather();
+  delay(1000);
+
+  // Заполняем интерфейс данными перед открытием
+  update_ui_elements();
+
+  // Завершение работы заставки и показ основного UI
+  finalize_ui_startup(ip_str);
 }
 
 // =============================================================================
@@ -630,36 +686,7 @@ void setup() {
 
   // РАЗВИЛКА: Запуск или Режим точки доступа
   if (WiFi.status() == WL_CONNECTED) {
-    IPAddress ip = WiFi.localIP();
-    char ip_str[20];
-    strncpy(ip_str, ip.toString().c_str(), sizeof(ip_str));
-
-    char msg[128];
-    snprintf(msg, sizeof(msg), "Сеть подключена!\nIP: %s\n\n\nv. %s", ip_str, BUILD_VERSION);
-    logInfo("IP - %s", ip_str);
-    update_screen_status(msg);
-    delay(1000);
-
-    // Инициализация сетевых служб
-    setupOTA();
-    server.begin();
-    setupWebHandlers();
-
-    // Синхронизация времени
-    sync_system_time(ip_str);
-    delay(1000);
-
-    // Обновление погоды
-    snprintf(msg, sizeof(msg), "Обновление погоды...\nIP: %s\n\n\nv. %s", ip_str, BUILD_VERSION);
-    update_screen_status(msg);
-    fetch_weather();
-    delay(1000);
-
-    // Заполняем интерфейс данными перед открытием
-    update_ui_elements();
-
-    // Завершение работы заставки и показ основного UI
-    finalize_ui_startup(ip_str);
+    start_online_mode();
 
   } else {
     // Если WiFi не найден — уходим в режим настройки
