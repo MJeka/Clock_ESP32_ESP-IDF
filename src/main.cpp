@@ -473,7 +473,7 @@ void load_system_preferences() {
  */
 void init_display_subsystem() {
   tft.begin();
-  tft.setRotation(3);
+  tft.setRotation(1);   // 3 - было
   tft.setSwapBytes(true);
 
   /**
