@@ -1,0 +1,5 @@
+{
+  "version": "0.1.6",
+  "url": "https://raw.githubusercontent.com/MJeka/Clock_ESP32/dev/version.json",
+  "bin": "https://raw.githubusercontent.com/MJeka/Clock_ESP32/dev/firmware.bin"
+}

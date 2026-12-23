@@ -45,6 +45,8 @@ String apName;
 char weather_city[64] = "";
 lv_obj_t *load_label = nullptr;
 static int last_wifi_status = -1; // Храним предыдущее состояние Wi-Fi для оптимизации обновлений UI
+static int last_internet_status = -1; // Предыдущее состояние интернета (-1 - не определено, 0 - нет, 1 - есть)
+volatile bool internet_available = false; // Доступность интернета (записывает фоновая задача internet_check_task)
 uint32_t lastReconnectAttempt = 0; // Время последней попытки подключения к Wi-Fi для управления интервалом повторных попыток
 
 // =============================================================================
@@ -59,6 +61,11 @@ bool isConfigMode = false;    // Флаг активного режима нас
 uint32_t configStartTime = 0; // Время запуска режима AP
 uint32_t lastDisplayUpdate = 0; // Время последнего обновления экрана
 const uint32_t reconnectInterval = 30 * 1000; // Интервал повторной попытки подключения к Wi-Fi (30 секунд)
+
+// Проверка доступности интернета
+const uint32_t internetCheckInterval = 30 * 1000; // Интервал проверки, когда интернет есть: 30 сек * 1000 мс
+const uint32_t internetRetryInterval = 10 * 1000; // Интервал проверки, когда интернета нет: 10 сек * 1000 мс
+const int32_t internetCheckTimeout = 2 * 1000;    // Предел ожидания ответа одного сервера: 2 сек * 1000 мс
 
 #ifdef TEST_WEATHER_ICONS
 uint32_t lastTestIconChange = 0;   /**< Таймер для режима тестирования иконок */
@@ -388,18 +395,68 @@ void check_brightness(struct tm *timeinfo) {
 }
 
 /**
- * @brief Проверка статуса Wi-Fi и управление индикатором.
+ * @brief Проверяет доступность интернета коротким TCP-соединением.
+ * Используются IP-адреса публичных DNS-серверов, поэтому результат не зависит
+ * от работы DNS. Данные не передаются, соединение сразу закрывается.
+ * @return true, если ответил хотя бы один сервер.
+ */
+bool check_internet() {
+  const IPAddress hosts[] = {IPAddress(1, 1, 1, 1), IPAddress(8, 8, 8, 8)}; // Cloudflare и Google
+  const uint16_t port = 443; // Порт HTTPS: редко блокируется роутерами
+
+  for (const IPAddress &host : hosts) {
+    WiFiClient client;
+    bool connected = client.connect(host, port, internetCheckTimeout);
+    client.stop();
+    if (connected)
+      return true;
+  }
+  return false;
+}
+
+/**
+ * @brief Фоновая задача FreeRTOS: периодически обновляет internet_available.
+ * Выполняется отдельно от loop(), чтобы ожидание ответа не останавливало часы.
+ * К объектам LVGL не обращается: цвет индикатора меняет handle_wifi_status().
+ */
+void internet_check_task(void *) {
+  bool checked = false;   // Была ли проверка после последнего подключения к Wi-Fi
+  uint32_t lastCheck = 0; // Время последней проверки
+
+  for (;;) {
+    if (WiFi.status() != WL_CONNECTED) {
+      // Без Wi-Fi интернета нет; после подключения проверка выполнится сразу
+      internet_available = false;
+      checked = false;
+    } else if (!checked || millis() - lastCheck >= (internet_available ? internetCheckInterval : internetRetryInterval)) {
+      internet_available = check_internet();
+      lastCheck = millis();
+      checked = true;
+    }
+    vTaskDelay(pdMS_TO_TICKS(500)); // Пауза между опросами: 500 мс
+  }
+}
+
+/**
+ * @brief Проверка статуса сети и управление индикатором.
+ * Красный - нет Wi-Fi, желто-оранжевый - Wi-Fi есть, но нет интернета,
+ * зеленый - есть и Wi-Fi, и интернет.
  */
 void handle_wifi_status() {
   int current_wifi_status = WiFi.status();
-  if (current_wifi_status != last_wifi_status) {
+  int current_internet_status = internet_available ? 1 : 0;
+  if (current_wifi_status != last_wifi_status || current_internet_status != last_internet_status) {
 
-    // Визуальное обновление статуса Wi-Fi в интерфейсе (зеленый для
-    // подключения, красный для отключения)
-    if (current_wifi_status == WL_CONNECTED) {
+    // Визуальное обновление статуса сети в интерфейсе (зеленый - есть интернет,
+    // желто-оранжевый - только Wi-Fi, красный - нет подключения)
+    if (current_wifi_status == WL_CONNECTED && current_internet_status == 0) {
+      lv_obj_set_style_bg_color(ui_WiFiStatus, lv_color_hex(0xFFA500),
+                                LV_PART_MAIN | LV_STATE_DEFAULT);
+      logInfo("WiFi Status: Connected, no internet. Indicator Orange.");
+    } else if (current_wifi_status == WL_CONNECTED) {
       lv_obj_set_style_bg_color(ui_WiFiStatus, lv_color_hex(0x02C112),
                                 LV_PART_MAIN | LV_STATE_DEFAULT);
-      logInfo("WiFi Status: Connected. Indicator Green.");
+      logInfo("WiFi Status: Connected, internet OK. Indicator Green.");
     } else {
       lv_obj_set_style_bg_color(ui_WiFiStatus, lv_color_hex(0xFF0000),
                                 LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -412,6 +469,7 @@ void handle_wifi_status() {
      */
     update_ui_elements();
     last_wifi_status = current_wifi_status;
+    last_internet_status = current_internet_status;
   }
 }
 
@@ -614,6 +672,12 @@ void start_online_mode(bool register_handlers) {
   logInfo("IP - %s", ip_str);
   update_screen_status(msg);
   delay(1000);
+
+  // Фоновая проверка интернета: стек 4096 байт, приоритет 1, ядро 0 (loop() работает на ядре 1)
+  static bool internet_task_started = false; // Защита от повторного создания задачи
+  if (!internet_task_started) {
+    internet_task_started = xTaskCreatePinnedToCore(internet_check_task, "inet_check", 4096, NULL, 1, NULL, 0) == pdPASS;
+  }
 
   // Инициализация сетевых служб
   setupOTA();
