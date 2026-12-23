@@ -1,0 +1,46 @@
+# Базовые настройки проекта. Файл sdkconfig создается из них при сборке и в git
+# не хранится: после правок удалите sdkconfig и соберите проект заново.
+
+# --- Микроконтроллер и Flash ---
+CONFIG_IDF_TARGET="esp32"
+# Частота процессора 240 МГц (по умолчанию в ESP-IDF 160 МГц)
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# Flash 8 МБ, режим QIO, 80 МГц
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_8mb.csv"
+
+# --- Обновление по воздуху ---
+# Если новая прошивка не запустилась, загрузчик возвращает предыдущую
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# --- Компиляция ---
+# Оптимизация по размеру, как в Arduino Core
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# --- FreeRTOS ---
+# Системный тик 1000 Гц: паузы в 1 мс и больше выдерживаются точно
+CONFIG_FREERTOS_HZ=1000
+# Стек главной задачи: LVGL, HTTPS-запрос погоды и разбор JSON
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+
+# --- Сеть ---
+# Стек задачи событий: обработчик Wi-Fi и списка сетей
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_LWIP_MAX_SOCKETS=16
+# Два NTP-сервера, запрос сразу при запуске (без случайной паузы до 5 с)
+CONFIG_LWIP_SNTP_MAX_SERVERS=2
+# CONFIG_LWIP_SNTP_STARTUP_DELAY is not set
+# Браузеры телефонов отправляют длинные заголовки: 2048 байт
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
+
+# --- LVGL (настройки те же, что в lv_conf.h Arduino-версии) ---
+CONFIG_LV_CONF_SKIP=y
+CONFIG_LV_COLOR_DEPTH_16=y
+# CONFIG_LV_COLOR_16_SWAP is not set
+CONFIG_LV_MEM_SIZE_KILOBYTES=48
+CONFIG_LV_DISP_DEF_REFR_PERIOD=30
+CONFIG_LV_USE_SNAPSHOT=y
+# CONFIG_LV_BUILD_EXAMPLES is not set

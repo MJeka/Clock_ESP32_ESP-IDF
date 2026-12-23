@@ -1,31 +1,42 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Версия прошивки для сборки ESP-IDF. Вызывается из корневого CMakeLists.txt.
+
+Печатает версию в stdout (она выводится на заставке и в веб-интерфейсе) и
+обновляет номер в version.json.
+"""
 import os
 import re
 import subprocess
-Import("env")
+import sys
 
-def get_git_version():
-    try:
-        # Пытаемся получить последний тег или хеш коммита
-        return subprocess.check_output(["git", "describe", "--tags", "--always"]).decode().strip()
-    except:
-        return "v0.0.0"
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+SUFFIX = "-idf"  # Отличает эту прошивку от Arduino-версии с тем же номером
+MAX_LENGTH = 31  # Предел длины версии в описании приложения ESP-IDF (32 байта с нулем)
 
-# Передаем версию в макрос C++
-version = get_git_version()
-env.Append(CPPDEFINES=[("BUILD_VERSION", f'\\"{version}\\"')])
 
-# --- АВТООБНОВЛЕНИЕ version.json ---
 def git_output(*args):
     # Возвращает вывод команды git или пустую строку при ошибке
     try:
-        return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL).decode().strip()
+        return subprocess.check_output(["git", *args], cwd=PROJECT_DIR, stderr=subprocess.DEVNULL).decode().strip()
     except (OSError, subprocess.CalledProcessError):
         return ""
 
+
 def parse_release(text):
-    # Извлекает номер выпуска X.Y.Z (допускается префикс v), иначе None
-    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text)
+    # Извлекает номер выпуска X.Y.Z (допускаются v0.1.6, idf-0.1.6, 0.1.6-idf), иначе None
+    match = re.fullmatch(r"(?:v|idf-)?(\d+)\.(\d+)\.(\d+)(?:-idf)?", text)
     return tuple(int(part) for part in match.groups()) if match else None
+
+
+def get_build_version():
+    # Последний тег или хеш коммита с пометкой ESP-IDF
+    version = git_output("describe", "--tags", "--always") or "v0.0.0"
+    if SUFFIX not in version:
+        version += SUFFIX
+    return version[:MAX_LENGTH]
+
 
 def update_version_file(path):
     try:
@@ -39,7 +50,7 @@ def update_version_file(path):
         return
     current = parse_release(field.group(2))
 
-    # Ветка выпуска (например, 0.1.6) однозначно задает номер
+    # Ветка выпуска (например, idf-0.1.6) однозначно задает номер
     release = parse_release(git_output("symbolic-ref", "--short", "HEAD").removeprefix("heads/"))
     if release is None:
         # В остальных ветках берем последний тег, но не понижаем записанный номер
@@ -52,6 +63,10 @@ def update_version_file(path):
     number = ".".join(str(part) for part in release)
     with open(path, "w", encoding="utf-8") as f:
         f.write(text[:field.start(2)] + number + text[field.end(2):])
-    print(f"[VERSION] version.json updated: {field.group(2)} -> {number}")
+    # Сообщение идет в stderr: stdout занят версией для CMake
+    print(f"[VERSION] version.json updated: {field.group(2)} -> {number}", file=sys.stderr)
 
-update_version_file(os.path.join(env.subst("$PROJECT_DIR"), "version.json"))
+
+if __name__ == "__main__":
+    update_version_file(os.path.join(PROJECT_DIR, "version.json"))
+    print(get_build_version())

@@ -1,0 +1,237 @@
+/**
+ * @file wifi_manager.cpp
+ * @brief Подключение к Wi-Fi, точка доступа для настройки и поиск сетей.
+ */
+#include "wifi_manager.h"
+#include "esp_event.h"         // Цикл событий ESP-IDF
+#include "esp_log.h"           // Вывод в Serial
+#include "esp_mac.h"           // MAC-адрес чипа
+#include "esp_netif.h"         // Сетевые интерфейсы
+#include "esp_wifi.h"          // Драйвер Wi-Fi
+#include "freertos/FreeRTOS.h" // Ядро FreeRTOS
+#include "freertos/semphr.h"   // Мьютексы
+#include "secrets.h"           // Сетевое имя устройства
+#include "web_utils.h"         // Экранирование имен сетей для HTML
+#include <atomic>              // Обмен флагами между задачами
+#include <string.h>            // strlcpy
+#include <vector>              // Список найденных сетей
+
+static const char *TAG = "WIFI";
+
+/** Быстрые повторы после обрыва. Дальше подключением управляет таймер главного цикла (30 с) */
+static const int FAST_RETRIES = 5;
+static const int BOOT_RETRIES = 10; // Повторы при запуске, пока на экране идет ожидание сети
+
+static std::atomic<bool> s_connected{false};      // Получен IP-адрес
+static std::atomic<bool> s_connecting{false};     // Попытка подключения выполняется
+static std::atomic<bool> s_connect_on_start{false}; // Подключиться сразу после запуска драйвера
+static std::atomic<int> s_fast_retries{0};        // Оставшиеся быстрые повторы
+static std::atomic<uint32_t> s_ip{0};             // IP-адрес в сетевом порядке байт
+static std::atomic<int> s_scan_state{WIFI_SCAN_IDLE};
+static std::vector<wifi_ap_record_t> s_networks;  // Результат последнего поиска
+static SemaphoreHandle_t s_networks_mutex = nullptr; // Защита s_networks
+static char s_ap_name[24] = "";                   // ESP-CLOCK-XXXX
+
+/** @brief Начинает одну попытку подключения, если она еще не выполняется. */
+static void start_connect() {
+  if (s_connecting.exchange(true))
+    return;
+  esp_err_t err = esp_wifi_connect();
+  if (err != ESP_OK) {
+    s_connecting = false;
+    ESP_LOGW(TAG, "Connect failed to start: %s", esp_err_to_name(err));
+  }
+}
+
+/** @brief Сохраняет результат завершенного поиска сетей. */
+static void store_scan_result() {
+  uint16_t count = 0;
+  esp_wifi_scan_get_ap_num(&count);
+  if (count > 30)
+    count = 30; // Ограничение размера страницы: 30 самых сильных сетей
+
+  std::vector<wifi_ap_record_t> found(count);
+  if (count > 0 && esp_wifi_scan_get_ap_records(&count, found.data()) != ESP_OK)
+    count = 0;
+  found.resize(count);
+  esp_wifi_clear_ap_list(); // Освобождаем память драйвера
+
+  xSemaphoreTake(s_networks_mutex, portMAX_DELAY);
+  s_networks.swap(found);
+  xSemaphoreGive(s_networks_mutex);
+  s_scan_state = count;
+  ESP_LOGI(TAG, "Scan done, networks: %d", (int)count);
+}
+
+/** @brief Обработчик событий Wi-Fi и получения IP-адреса. */
+static void on_network_event(void *, esp_event_base_t base, int32_t id, void *data) {
+  if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+    s_ip = ((ip_event_got_ip_t *)data)->ip_info.ip.addr;
+    s_connecting = false;
+    s_fast_retries = FAST_RETRIES;
+    s_connected = true;
+    ESP_LOGI(TAG, "Connected, IP: %s", wifi_get_ip().c_str());
+    return;
+  }
+  if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
+    s_connected = false;
+    return;
+  }
+  if (base != WIFI_EVENT)
+    return;
+
+  switch (id) {
+  case WIFI_EVENT_STA_START:
+    // В режиме точки доступа клиент тоже включен (для поиска сетей), но сам не подключается
+    if (s_connect_on_start.exchange(false))
+      start_connect();
+    break;
+  case WIFI_EVENT_STA_DISCONNECTED: {
+    int reason = ((wifi_event_sta_disconnected_t *)data)->reason; // Код причины из esp_wifi_types
+    s_connected = false;
+    s_connecting = false;
+    ESP_LOGW(TAG, "Disconnected, reason %d", reason);
+    // ASSOC_LEAVE - отключение по нашей команде, повтор не нужен
+    if (reason != WIFI_REASON_ASSOC_LEAVE && s_fast_retries > 0) {
+      s_fast_retries--;
+      start_connect();
+    }
+    break;
+  }
+  case WIFI_EVENT_SCAN_DONE:
+    // Подключение к сети тоже завершает внутренний поиск: учитываем только свой
+    if (s_scan_state == WIFI_SCAN_RUNNING)
+      store_scan_result();
+    break;
+  case WIFI_EVENT_AP_STACONNECTED:
+    ESP_LOGI(TAG, "Client joined the access point");
+    break;
+  }
+}
+
+void wifi_init() {
+  s_networks_mutex = xSemaphoreCreateMutex();
+  ESP_ERROR_CHECK(s_networks_mutex != nullptr ? ESP_OK : ESP_ERR_NO_MEM);
+
+  // Имя точки доступа из последних байтов MAC, как в Arduino-версии: (uint16_t)(MAC >> 32)
+  uint8_t mac[6];
+  ESP_ERROR_CHECK(esp_efuse_mac_get_default(mac));
+  snprintf(s_ap_name, sizeof(s_ap_name), "ESP-CLOCK-%02X%02X", mac[5], mac[4]);
+
+  ESP_ERROR_CHECK(esp_netif_init());
+  ESP_ERROR_CHECK(esp_event_loop_create_default());
+  esp_netif_t *sta = esp_netif_create_default_wifi_sta();
+  esp_netif_create_default_wifi_ap(); // Адрес по умолчанию: 192.168.4.1
+  esp_netif_set_hostname(sta, OTA_HOSTNAME);
+
+  wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
+  ESP_ERROR_CHECK(esp_wifi_init(&config));
+  // Настройки сети хранит settings_manager, драйверу запись во Flash не нужна
+  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_network_event, nullptr));
+  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, on_network_event, nullptr));
+}
+
+void wifi_start_sta(const char *ssid, const char *password) {
+  wifi_config_t config = {};
+  // Поля драйвера не требуют завершающего нуля: имя может занимать все 32 байта
+  memcpy(config.sta.ssid, ssid, strnlen(ssid, sizeof(config.sta.ssid)));
+  memcpy(config.sta.password, password, strnlen(password, sizeof(config.sta.password)));
+  // Минимальная защита сети: WPA2, для сети без пароля - открытая
+  config.sta.threshold.authmode = password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+  config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH; // Поддержка обоих вариантов WPA3
+  config.sta.pmf_cfg.capable = true;          // Защита служебных кадров, если ее требует роутер
+
+  s_fast_retries = BOOT_RETRIES;
+  s_connect_on_start = true;
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &config));
+  ESP_ERROR_CHECK(esp_wifi_start());
+}
+
+void wifi_reconnect() {
+  // Сначала сбрасываем прежнюю попытку: она могла зависнуть
+  esp_wifi_disconnect();
+  s_connecting = false;
+  start_connect();
+}
+
+void wifi_disconnect() {
+  s_fast_retries = 0;
+  esp_wifi_disconnect();
+}
+
+bool wifi_is_connected() { return s_connected; }
+
+std::string wifi_get_ip() {
+  esp_ip4_addr_t address = {s_ip.load()};
+  char text[16]; // Самый длинный адрес: 255.255.255.255 и завершающий ноль
+  return esp_ip4addr_ntoa(&address, text, sizeof(text));
+}
+
+void wifi_start_ap() {
+  wifi_config_t config = {};
+  strlcpy((char *)config.ap.ssid, s_ap_name, sizeof(config.ap.ssid));
+  config.ap.ssid_len = strlen(s_ap_name);
+  config.ap.max_connection = 4; // Одновременно до 4 клиентов
+  config.ap.authmode = WIFI_AUTH_OPEN;
+
+  s_fast_retries = 0;
+  s_connect_on_start = false;
+  esp_wifi_stop(); // Если драйвер не запущен, ошибка не важна
+  s_connecting = false;
+  s_scan_state = WIFI_SCAN_IDLE;
+
+  // Режим AP+STA: клиент нужен для поиска сетей и фоновых попыток подключения
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
+  ESP_ERROR_CHECK(esp_wifi_start());
+  ESP_LOGI(TAG, "Access point started: %s", s_ap_name);
+}
+
+void wifi_stop_ap() {
+  esp_err_t err = esp_wifi_set_mode(WIFI_MODE_STA);
+  if (err != ESP_OK)
+    ESP_LOGE(TAG, "Access point stop failed: %s", esp_err_to_name(err));
+}
+
+const char *wifi_get_ap_name() { return s_ap_name; }
+
+int wifi_ap_client_count() {
+  wifi_sta_list_t clients = {};
+  return esp_wifi_ap_get_sta_list(&clients) == ESP_OK ? clients.num : 0;
+}
+
+void wifi_scan_start() {
+  if (s_scan_state.exchange(WIFI_SCAN_RUNNING) == WIFI_SCAN_RUNNING)
+    return; // Поиск уже выполняется
+  esp_err_t err = esp_wifi_scan_start(nullptr, false); // false: не ждать завершения
+  if (err != ESP_OK) {
+    // Во время подключения драйвер поиск не выполняет: вызывающий код повторит позже
+    s_scan_state = WIFI_SCAN_IDLE;
+    ESP_LOGW(TAG, "Scan failed to start: %s", esp_err_to_name(err));
+  }
+}
+
+int wifi_scan_status() { return s_scan_state; }
+
+std::string wifi_get_network_options() {
+  int state = s_scan_state;
+  if (state == WIFI_SCAN_IDLE) {
+    wifi_scan_start();
+    return "<option>Сканирование начато...</option>";
+  }
+  if (state == WIFI_SCAN_RUNNING)
+    return "<option>Поиск сетей (подождите)...</option>";
+  if (state == 0)
+    return "<option value=''>Сети не найдены</option>";
+
+  std::string list;
+  xSemaphoreTake(s_networks_mutex, portMAX_DELAY);
+  for (const wifi_ap_record_t &network : s_networks) {
+    std::string name = html_escape((const char *)network.ssid);
+    list += "<option value='" + name + "'>" + name + " (" + std::to_string(network.rssi) + " dBm)</option>";
+  }
+  xSemaphoreGive(s_networks_mutex);
+  return list;
+}

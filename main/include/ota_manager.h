@@ -1,0 +1,22 @@
+/**
+ * @file ota_manager.h
+ * @brief Обновление прошивки по воздуху.
+ */
+#ifndef OTA_MANAGER_H
+#define OTA_MANAGER_H
+
+#include "esp_http_server.h" // Прием файла прошивки
+
+/**
+ * @brief Обработчик POST /ota: проверяет пароль и записывает прошивку.
+ * Тело запроса - файл .bin, пароль передается в заголовке x-ota-password.
+ */
+esp_err_t ota_post_handler(httpd_req_t *req);
+
+/**
+ * @brief Подтверждает, что прошивка работает.
+ * Без подтверждения загрузчик при следующем запуске вернет предыдущую версию.
+ */
+void ota_confirm_firmware();
+
+#endif // OTA_MANAGER_H

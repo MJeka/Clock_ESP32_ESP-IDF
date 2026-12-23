@@ -1,0 +1,13 @@
+# Внешние зависимости. IDF Component Manager загружает их в managed_components
+dependencies:
+  # Версия ESP-IDF, на которой проверен проект
+  idf: '>=5.5'
+
+  # Графическая библиотека LVGL: версия закреплена, под нее создан интерфейс
+  lvgl/lvgl: ==8.3.11
+
+  # Разбор ответа погодного сервиса (JSON)
+  bblanchon/arduinojson: ^7.0.4
+
+  # Доступ к часам по имени Clock-ESP32.local
+  espressif/mdns: ^1.0.3

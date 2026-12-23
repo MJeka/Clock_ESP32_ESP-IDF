@@ -1,0 +1,212 @@
+/**
+ * @file http_server.cpp
+ * @brief Веб-сервер настройки устройства.
+ */
+#include "http_server.h"
+#include "app_control.h"       // Запрос погоды у главного цикла
+#include "clock_ui.h"          // Данные погоды и яркость
+#include "display.h"           // Сообщения на экране и защита общих данных
+#include "esp_http_server.h"   // HTTP-сервер ESP-IDF
+#include "esp_log.h"           // Вывод в Serial
+#include "esp_system.h"        // Перезагрузка
+#include "freertos/FreeRTOS.h" // Ядро FreeRTOS
+#include "freertos/task.h"     // Паузы
+#include "ota_manager.h"       // Прием прошивки
+#include "settings_manager.h"  // Настройки
+#include "web_pages.h"         // Главная страница
+#include "web_utils.h"         // Разбор форм
+#include "wifi_manager.h"      // Поиск сетей
+#include <string.h>            // strlcpy
+
+static const char *TAG = "HTTP";
+static const size_t MAX_FORM_SIZE = 4096; // Предел тела формы: 4 КБ
+
+/** @brief Читает тело формы. При ошибке сам отправляет ответ. */
+static bool read_form(httpd_req_t *req, std::string &body) {
+  if (req->content_len > MAX_FORM_SIZE) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Form is too large");
+    return false;
+  }
+  body.resize(req->content_len);
+  size_t received = 0; // Принято байт
+  while (received < body.size()) {
+    int length = httpd_req_recv(req, &body[received], body.size() - received);
+    if (length <= 0) {
+      httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "Request is incomplete");
+      return false;
+    }
+    received += (size_t)length;
+  }
+  return true;
+}
+
+/** @brief Перенаправляет браузер на другой адрес. */
+static esp_err_t redirect(httpd_req_t *req, const char *status, const char *location) {
+  httpd_resp_set_status(req, status);
+  httpd_resp_set_hdr(req, "Location", location);
+  return httpd_resp_send(req, nullptr, 0);
+}
+
+/** @brief Отправляет ответ и через секунду перезагружает устройство. */
+static esp_err_t respond_and_restart(httpd_req_t *req, const char *text) {
+  httpd_resp_sendstr(req, text); // Ответ уходит до отключения Wi-Fi
+  vTaskDelay(pdMS_TO_TICKS(1000));
+  esp_restart();
+  return ESP_OK;
+}
+
+/** @brief Главная страница настроек (GET /). */
+static esp_err_t handle_root(httpd_req_t *req) {
+  device_settings_t current; // Копия настроек: отправка страницы не задерживает часы
+  {
+    AppLock lock;
+    current = settings;
+  }
+  httpd_resp_set_type(req, "text/html");
+  PageWriter page(req);
+  write_index_page(page, current, wifi_get_network_options(), get_weather_code(), get_weather_update_time());
+  return page.finish();
+}
+
+/** @brief Запускает новый поиск сетей (GET /scan_trigger). */
+static esp_err_t handle_scan_trigger(httpd_req_t *req) {
+  wifi_scan_start();
+  httpd_resp_set_type(req, "text/plain");
+  return httpd_resp_sendstr(req, "OK");
+}
+
+/** @brief Состояние поиска: -1 выполняется, -2 не запущен, >=0 число сетей (GET /scan_status). */
+static esp_err_t handle_scan_status(httpd_req_t *req) {
+  int status = wifi_scan_status();
+  if (status == WIFI_SCAN_IDLE)
+    wifi_scan_start(); // Прошлый запуск не удался: страница ждет результата, повторяем
+  httpd_resp_set_type(req, "text/plain");
+  return httpd_resp_sendstr(req, std::to_string(status).c_str());
+}
+
+/** @brief Сохраняет имя и пароль Wi-Fi и перезагружает устройство (POST /save). */
+static esp_err_t handle_save_wifi(httpd_req_t *req) {
+  std::string body, ssid, password;
+  if (!read_form(req, body))
+    return ESP_FAIL;
+
+  form_get(body, "custom_ssid", ssid);
+  if (ssid.empty())
+    form_get(body, "ssid_select", ssid);
+  form_get(body, "pass", password);
+
+  // Пределы стандарта: имя 1-32 байта, пароль до 63 символов
+  if (ssid.empty() || ssid.size() >= sizeof(settings.ssid) || password.size() >= sizeof(settings.password)) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Wrong SSID or password length");
+    return ESP_FAIL;
+  }
+  if (!settings_save_wifi(ssid.c_str(), password.c_str())) {
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Settings were not saved");
+    return ESP_FAIL;
+  }
+
+  app_set_paused(true); // Отсчет режима настройки не должен перекрыть сообщение
+  update_screen_status("Настройки сохранены\nПерезагрузка...");
+  httpd_resp_set_type(req, "text/html");
+  return respond_and_restart(req, "OK. Rebooting...");
+}
+
+/** @brief Сохраняет яркость, ночной режим и город (POST /save_settings). */
+static esp_err_t handle_save_settings(httpd_req_t *req) {
+  std::string body, city;
+  if (!read_form(req, body))
+    return ESP_FAIL;
+  form_get(body, "city", city);
+  city = trim(city);
+
+  bool location_changed = false; // Нужен ли новый запрос погоды
+  bool saved;
+  {
+    AppLock lock;
+    // Допустимые диапазоны: яркость 0-255 (ШИМ 8 бит), часы 0-23
+    settings.day_brightness = form_get_int(body, "d_br", settings.day_brightness, 0, 255);
+    settings.night_brightness = form_get_int(body, "n_br", settings.night_brightness, 0, 255);
+    settings.night_start_hour = form_get_int(body, "n_st", settings.night_start_hour, 0, 23);
+    settings.night_end_hour = form_get_int(body, "n_en", settings.night_end_hour, 0, 23);
+
+    if (!city.empty()) {
+      city_input_t place = parse_city(city);
+      std::string name = utf8_truncate(place.name, sizeof(settings.city) - 1);
+      location_changed = name != settings.city;
+      strlcpy(settings.city, name.c_str(), sizeof(settings.city));
+      if (place.has_coordinates) {
+        location_changed |= place.lat != settings.lat || place.lon != settings.lon;
+        settings.lat = place.lat;
+        settings.lon = place.lon;
+      }
+    }
+    saved = settings_save_device();
+    check_brightness();
+  }
+  if (!saved) {
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Settings were not saved");
+    return ESP_FAIL;
+  }
+
+  ESP_LOGI(TAG, "Device settings saved, location changed: %s", location_changed ? "yes" : "no");
+  if (location_changed)
+    app_request_weather_update(); // Страница откроется уже с новой погодой
+  return redirect(req, "303 See Other", "/");
+}
+
+/** @brief Удаляет настройки Wi-Fi (GET /reset). */
+static esp_err_t handle_reset(httpd_req_t *req) {
+  settings_clear_wifi();
+  return respond_and_restart(req, "Reset WiFi OK");
+}
+
+/** @brief Удаляет все настройки (GET /full_reset). */
+static esp_err_t handle_full_reset(httpd_req_t *req) {
+  settings_clear_all();
+  return respond_and_restart(req, "Full Reset OK");
+}
+
+/** @brief Перезагружает устройство (GET /reboot). */
+static esp_err_t handle_reboot(httpd_req_t *req) { return respond_and_restart(req, "Rebooting..."); }
+
+/** @brief Неизвестный адрес: перенаправление на страницу настройки (Captive Portal). */
+static esp_err_t handle_not_found(httpd_req_t *req, httpd_err_code_t) {
+  return redirect(req, "302 Found", "http://192.168.4.1");
+}
+
+void http_server_start() {
+  static httpd_handle_t server = nullptr; // Дескриптор запущенного сервера
+  if (server != nullptr)
+    return;
+
+  static const httpd_uri_t routes[] = {
+      {"/", HTTP_GET, handle_root, nullptr},
+      {"/scan_trigger", HTTP_GET, handle_scan_trigger, nullptr},
+      {"/scan_status", HTTP_GET, handle_scan_status, nullptr},
+      {"/save", HTTP_POST, handle_save_wifi, nullptr},
+      {"/save_settings", HTTP_POST, handle_save_settings, nullptr},
+      {"/reset", HTTP_GET, handle_reset, nullptr},
+      {"/full_reset", HTTP_GET, handle_full_reset, nullptr},
+      {"/reboot", HTTP_GET, handle_reboot, nullptr},
+      {"/ota", HTTP_POST, ota_post_handler, nullptr},
+  };
+
+  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+  config.stack_size = 8192; // Стек 8 КБ: формирование страницы и вывод на экран
+  config.max_uri_handlers = sizeof(routes) / sizeof(routes[0]);
+  config.lru_purge_enable = true; // При нехватке соединений закрывается самое старое
+  config.recv_wait_timeout = 10;  // Ожидание данных от браузера: 10 с
+  config.send_wait_timeout = 10;  // Ожидание отправки: 10 с
+
+  esp_err_t err = httpd_start(&server, &config);
+  if (err != ESP_OK) {
+    server = nullptr;
+    ESP_LOGE(TAG, "Server start failed: %s", esp_err_to_name(err));
+    return;
+  }
+  for (const httpd_uri_t &route : routes)
+    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &route));
+  httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, handle_not_found);
+  httpd_register_err_handler(server, HTTPD_405_METHOD_NOT_ALLOWED, handle_not_found);
+  ESP_LOGI(TAG, "Server started");
+}
