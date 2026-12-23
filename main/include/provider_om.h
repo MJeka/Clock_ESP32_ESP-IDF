@@ -8,6 +8,7 @@
  */
 class ProviderOM : public WeatherProvider {
 public:
+    /** @brief Запрашивает текущую погоду. @param lat Широта. @param lon Долгота. */
     weather_data fetch_current(float lat, float lon) override;
 };
 

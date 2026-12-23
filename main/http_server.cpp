@@ -19,7 +19,7 @@
 #include "wifi_manager.h"      // Поиск сетей
 #include <string.h>            // strlcpy
 
-static const char *TAG = "HTTP";
+static const char *TAG = "HTTP";          // Метка сообщений в Serial
 static const size_t MAX_FORM_SIZE = 4096; // Предел тела формы: 4 КБ
 
 /** @brief Читает тело формы. При ошибке сам отправляет ответ. */
@@ -28,9 +28,10 @@ static bool read_form(httpd_req_t *req, std::string &body) {
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Form is too large");
     return false;
   }
-  body.resize(req->content_len);
+  body.resize(req->content_len); // Место под все тело сразу
   size_t received = 0; // Принято байт
   while (received < body.size()) {
+    // Принято байт, 0 и меньше - соединение прервано
     int length = httpd_req_recv(req, &body[received], body.size() - received);
     if (length <= 0) {
       httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "Request is incomplete");
@@ -63,10 +64,11 @@ static esp_err_t handle_root(httpd_req_t *req) {
     AppLock lock;
     current = settings;
   }
+  std::string token = alerts_get_token(); // На страницу попадет только начало токена
   httpd_resp_set_type(req, "text/html");
   PageWriter page(req);
   write_index_page(page, current, wifi_get_network_options(), get_weather_code(), get_weather_update_time(),
-                   alerts_describe(alerts_get()));
+                   alerts_describe(alerts_get()), token.empty() ? "" : mask_token(token));
   return page.finish();
 }
 
@@ -79,7 +81,7 @@ static esp_err_t handle_scan_trigger(httpd_req_t *req) {
 
 /** @brief Состояние поиска: -1 выполняется, -2 не запущен, >=0 число сетей (GET /scan_status). */
 static esp_err_t handle_scan_status(httpd_req_t *req) {
-  int status = wifi_scan_status();
+  int status = wifi_scan_status(); // Состояние на текущий момент
   if (status == WIFI_SCAN_IDLE)
     wifi_scan_start(); // Прошлый запуск не удался: страница ждет результата, повторяем
   httpd_resp_set_type(req, "text/plain");
@@ -88,10 +90,11 @@ static esp_err_t handle_scan_status(httpd_req_t *req) {
 
 /** @brief Сохраняет имя и пароль Wi-Fi и перезагружает устройство (POST /save). */
 static esp_err_t handle_save_wifi(httpd_req_t *req) {
-  std::string body, ssid, password;
+  std::string body, ssid, password; // Тело формы, имя и пароль сети
   if (!read_form(req, body))
     return ESP_FAIL;
 
+  // Имя, введенное вручную, важнее выбранного в списке
   form_get(body, "custom_ssid", ssid);
   if (ssid.empty())
     form_get(body, "ssid_select", ssid);
@@ -113,26 +116,40 @@ static esp_err_t handle_save_wifi(httpd_req_t *req) {
   return respond_and_restart(req, "OK. Rebooting...");
 }
 
-/** @brief Сохраняет яркость, ночной режим и город (POST /save_settings). */
+/** @brief Сохраняет яркость, ночной режим, город и параметры тревоги (POST /save_settings). */
 static esp_err_t handle_save_settings(httpd_req_t *req) {
-  std::string body, city;
+  std::string body, city, token; // Тело формы, город и токен из нее
   if (!read_form(req, body))
     return ESP_FAIL;
   form_get(body, "city", city);
   city = trim(city);
 
+  // Пустое поле токена допустимо: оно означает "без изменений"
+  form_get(body, "al_token", token);
+  token = trim(token);
+  if (!token.empty() && !is_token_valid(token, sizeof(settings.alerts_token) - 1)) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Wrong alerts.in.ua token");
+    return ESP_FAIL;
+  }
+
   bool location_changed = false; // Нужен ли новый запрос погоды
-  bool saved;
+  bool saved;                    // Записаны ли настройки в память
   {
-    AppLock lock;
+    AppLock lock; // Настройки читают главный цикл и опрос тревог
     // Допустимые диапазоны: яркость 0-255 (ШИМ 8 бит), часы 0-23
     settings.day_brightness = form_get_int(body, "d_br", settings.day_brightness, 0, 255);
     settings.night_brightness = form_get_int(body, "n_br", settings.night_brightness, 0, 255);
     settings.night_start_hour = form_get_int(body, "n_st", settings.night_start_hour, 0, 23);
     settings.night_end_hour = form_get_int(body, "n_en", settings.night_end_hour, 0, 23);
+    // Значок тревоги: 1 - показывать, 0 - скрыть
+    settings.show_alert_icon = form_get_int(body, "al_show", settings.show_alert_icon, 0, 1);
+    if (!token.empty()) // Введен новый токен
+      strlcpy(settings.alerts_token, token.c_str(), sizeof(settings.alerts_token));
 
+    // Город: из списка приходит с координатами, введенный вручную - без них
     if (!city.empty()) {
-      city_input_t place = parse_city(city);
+      city_input_t place = parse_city(city); // Название и координаты
+      // Название не длиннее поля настроек
       std::string name = utf8_truncate(place.name, sizeof(settings.city) - 1);
       location_changed = name != settings.city;
       strlcpy(settings.city, name.c_str(), sizeof(settings.city));
@@ -143,7 +160,7 @@ static esp_err_t handle_save_settings(httpd_req_t *req) {
       }
     }
     saved = settings_save_device();
-    check_brightness();
+    check_brightness(); // Новая яркость применяется сразу
   }
   if (!saved) {
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Settings were not saved");
@@ -176,11 +193,13 @@ static esp_err_t handle_not_found(httpd_req_t *req, httpd_err_code_t) {
   return redirect(req, "302 Found", "http://192.168.4.1");
 }
 
+/** @brief Запускает сервер и назначает обработчики адресов. */
 void http_server_start() {
   static httpd_handle_t server = nullptr; // Дескриптор запущенного сервера
   if (server != nullptr)
-    return;
+    return; // Сервер уже работает
 
+  // Адреса страниц: путь, метод, обработчик, дополнительные данные (не нужны)
   static const httpd_uri_t routes[] = {
       {"/", HTTP_GET, handle_root, nullptr},
       {"/scan_trigger", HTTP_GET, handle_scan_trigger, nullptr},
@@ -193,7 +212,7 @@ void http_server_start() {
       {"/ota", HTTP_POST, ota_post_handler, nullptr},
   };
 
-  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+  httpd_config_t config = HTTPD_DEFAULT_CONFIG(); // Порт 80 и остальные значения по умолчанию
   config.stack_size = 8192; // Стек 8 КБ: формирование страницы и вывод на экран
   config.max_uri_handlers = sizeof(routes) / sizeof(routes[0]);
   config.lru_purge_enable = true; // При нехватке соединений закрывается самое старое
@@ -206,6 +225,7 @@ void http_server_start() {
     ESP_LOGE(TAG, "Server start failed: %s", esp_err_to_name(err));
     return;
   }
+  // Обработчики страниц и перенаправление с неизвестных адресов
   for (const httpd_uri_t &route : routes)
     ESP_ERROR_CHECK(httpd_register_uri_handler(server, &route));
   httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, handle_not_found);

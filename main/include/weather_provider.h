@@ -1,7 +1,7 @@
 #ifndef WEATHER_PROVIDER_H
 #define WEATHER_PROVIDER_H
 
-#include "weather_types.h"
+#include "weather_types.h" // Структура погодных данных
 #include <ArduinoJson.h> // Десериализация JSON-структур (обработка ответов погодного API)
 
 /**
@@ -9,7 +9,7 @@
  */
 class WeatherProvider {
 public:
-    virtual ~WeatherProvider() {}
+    virtual ~WeatherProvider() {} // Виртуальный деструктор: удаление через указатель на интерфейс
     
     // Метод получения актуальных данных о погоде
     virtual weather_data fetch_current(float lat, float lon) = 0;

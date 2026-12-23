@@ -21,7 +21,11 @@ std::string trim(const std::string &text);
 
 /**
  * @brief Читает целое число из поля формы.
+ * @param body Тело запроса.
+ * @param name Имя поля.
  * @param current Возвращается, если поле пустое или содержит не число.
+ * @param min_value Наименьшее допустимое значение.
+ * @param max_value Наибольшее допустимое значение.
  * @return Значение в пределах [min_value, max_value].
  */
 int form_get_int(const std::string &body, const std::string &name, int current, int min_value, int max_value);
@@ -39,6 +43,21 @@ city_input_t parse_city(const std::string &text);
 
 /** @brief Заменяет служебные символы HTML, чтобы имя сети не нарушило разметку. */
 std::string html_escape(const std::string &text);
+
+/**
+ * @brief Проверяет токен. Посторонние символы могли бы нарушить заголовок запроса.
+ * @param token Введенный токен.
+ * @param limit Наибольшая длина, символов.
+ * @return true, если токен не пустой и состоит из латинских букв, цифр и знаков - _ .
+ */
+bool is_token_valid(const std::string &token, size_t limit);
+
+/**
+ * @brief Скрывает токен для вывода на страницу.
+ * @param token Полный токен.
+ * @return Первые 4 символа и 8 звездочек. Их число не зависит от длины токена.
+ */
+std::string mask_token(const std::string &token);
 
 /** @brief Обрезает строку до limit байт, не разрывая символ UTF-8. */
 std::string utf8_truncate(const std::string &text, size_t limit);

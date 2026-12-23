@@ -6,12 +6,12 @@
 Печатает версию в stdout (она выводится на заставке и в веб-интерфейсе) и
 обновляет номер в version.json.
 """
-import os
-import re
-import subprocess
-import sys
+import os          # Пути к файлам
+import re          # Поиск текста по шаблону
+import subprocess  # Запуск внешних программ
+import sys         # Вывод и завершение с ошибкой
 
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))  # Корень проекта
 SUFFIX = "-idf"  # Отличает эту прошивку от Arduino-версии с тем же номером
 MAX_LENGTH = 31  # Предел длины версии в описании приложения ESP-IDF (32 байта с нулем)
 
@@ -39,16 +39,18 @@ def get_build_version():
 
 
 def update_version_file(path):
+    # Записывает в version.json номер последнего выпуска, если он изменился
     try:
         with open(path, encoding="utf-8") as f:
             text = f.read()
     except OSError:
         return  # Файла нет - обновлять нечего
 
+    # Номер версии вместе с текстом до и после него
     field = re.search(r'("version"\s*:\s*")([^"]*)(")', text)
     if not field:
-        return
-    current = parse_release(field.group(2))
+        return  # Поля version нет
+    current = parse_release(field.group(2))  # Записанный номер или None
 
     # Ветка выпуска (например, idf-0.1.6) однозначно задает номер
     release = parse_release(git_output("symbolic-ref", "--short", "HEAD").removeprefix("heads/"))
@@ -60,6 +62,7 @@ def update_version_file(path):
     if release is None or release == current:
         return  # Номер неизвестен или уже актуален: файл не трогаем
 
+    # Меняется только номер, остальное содержимое файла сохраняется
     number = ".".join(str(part) for part in release)
     with open(path, "w", encoding="utf-8") as f:
         f.write(text[:field.start(2)] + number + text[field.end(2):])

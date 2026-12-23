@@ -12,19 +12,32 @@
 /** @brief Тело ответа, которое читается по частям. Подходит для ArduinoJson. */
 class HttpsBody {
 public:
+  /**
+   * @brief Связывает объект с открытым запросом.
+   * @param client Дескриптор esp_http_client, заголовки ответа уже получены.
+   */
   explicit HttpsBody(void *client) : client(client) {}
+
   /** @brief Следующий байт или -1, если данные закончились. */
   int read();
-  /** @brief Читает до length байт. @return Число прочитанных байт. */
+
+  /**
+   * @brief Читает несколько байт.
+   * @param data Буфер для данных.
+   * @param length Сколько байт нужно прочитать.
+   * @return Число прочитанных байт, меньше length только в конце ответа.
+   */
   size_t readBytes(char *data, size_t length);
+
   /** @brief Получен ли ответ полностью. */
   bool is_complete() const;
 
 private:
-  bool fill(); // Загружает следующую часть ответа
+  /** @brief Загружает следующую часть ответа. @return false, если данных больше нет. */
+  bool fill();
 
   void *client;          // Дескриптор esp_http_client
-  char buffer[512];      // Загруженная часть ответа
+  char buffer[512];      // Загруженная часть ответа, 512 байт
   size_t position = 0;   // Прочитано байт из buffer
   size_t available = 0;  // Байт в buffer
 };

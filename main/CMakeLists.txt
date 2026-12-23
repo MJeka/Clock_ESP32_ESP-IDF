@@ -22,23 +22,25 @@ idf_component_register(
         "ota_manager.cpp"     # Обновление прошивки по воздуху
         "settings_manager.cpp" # Хранение настроек в NVS
         ${UI_SOURCES}
+    # Папки с заголовочными файлами
     INCLUDE_DIRS "." "include" "ui"
+    # Компоненты ESP-IDF, которые использует прошивка
     PRIV_REQUIRES
-        esp_driver_gpio
-        esp_driver_spi
-        esp_driver_ledc
-        esp_lcd
-        esp_wifi
-        esp_netif
-        esp_event
-        esp_timer
-        esp_http_server
-        esp_http_client
-        esp-tls
-        mbedtls
-        lwip
-        nvs_flash
-        app_update
+        esp_driver_gpio   # Выводы микроконтроллера
+        esp_driver_spi    # Шина SPI дисплея
+        esp_driver_ledc   # ШИМ подсветки
+        esp_lcd           # Драйвер ST7789
+        esp_wifi          # Wi-Fi
+        esp_netif         # Сетевые интерфейсы и SNTP
+        esp_event         # События Wi-Fi и IP
+        esp_timer         # Микросекундный таймер
+        esp_http_server   # Веб-интерфейс
+        esp_http_client   # Запросы погоды и тревог
+        esp-tls           # Защищенные соединения
+        mbedtls           # Шифрование и сертификаты
+        lwip              # Сокеты TCP и UDP
+        nvs_flash         # Хранение настроек
+        app_update        # Запись новой прошивки
 )
 
 # Версия прошивки, вычисленная в корневом CMakeLists.txt

@@ -13,6 +13,7 @@ void app_request_weather_update();
 
 /**
  * @brief Приостанавливает или возобновляет главный цикл на время обновления прошивки.
+ * @param paused true - приостановить, false - возобновить.
  */
 void app_set_paused(bool paused);
 

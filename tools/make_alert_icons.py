@@ -8,23 +8,23 @@
 Значки хранят только прозрачность (1 байт на точку), цвет задает прошивка.
 Чтобы изменить рисунок, поправьте фигуры ниже и запустите скрипт снова.
 """
-import math
-import os
-import struct
-import zlib
+import math    # Расстояния и поворот фигур
+import os      # Пути к файлам
+import struct  # Числа в заголовках PNG
+import zlib    # Сжатие и контрольные суммы PNG
 
 SIZE = 32   # Размер значка, пикс.
 GRID = 40   # Сетка, в координатах которой заданы фигуры
 SCALE = 8   # Сглаживание: точек по стороне на один пиксель
-PROJECT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-OUTPUT = os.path.join(PROJECT_DIR, "main", "alert_icons.c")
-ASSETS = os.path.join(PROJECT_DIR, "ui_project", "assets")
+PROJECT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")  # Корень проекта
+OUTPUT = os.path.join(PROJECT_DIR, "main", "alert_icons.c")                  # Значки для прошивки
+ASSETS = os.path.join(PROJECT_DIR, "ui_project", "assets")                  # Картинки для SquareLine Studio
 
 
 def polygon(*points):
     # Многоугольник: точка внутри, если луч вправо пересекает границу нечетное число раз
     def inside(x, y):
-        result = False
+        result = False  # Четность числа пересечений
         for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
             if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
                 result = not result
@@ -40,7 +40,8 @@ def ring(cx, cy, outer, inner=0.0):
 def line(x1, y1, x2, y2, width):
     # Линия с закругленными концами
     def inside(x, y):
-        length = (x2 - x1) ** 2 + (y2 - y1) ** 2
+        length = (x2 - x1) ** 2 + (y2 - y1) ** 2  # Квадрат длины линии
+        # Положение ближайшей точки линии: 0 - начало, 1 - конец
         t = max(0, min(1, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / length))
         return math.hypot(x - x1 - t * (x2 - x1), y - y1 - t * (y2 - y1)) <= width / 2
     return inside
@@ -48,7 +49,8 @@ def line(x1, y1, x2, y2, width):
 
 def rotated(shapes, degrees):
     # Поворот фигур по часовой стрелке вокруг центра значка
-    a, c = math.radians(-degrees), GRID / 2
+    # Поворачивается не фигура, а проверяемая точка, поэтому угол со знаком минус
+    a, c = math.radians(-degrees), GRID / 2  # Угол в радианах и центр сетки
     return [lambda x, y, s=s: s(c + (x - c) * math.cos(a) - (y - c) * math.sin(a),
                                 c + (x - c) * math.sin(a) + (y - c) * math.cos(a)) for s in shapes]
 
@@ -80,12 +82,14 @@ UNKNOWN = ([
 
 
 def render(icon):
-    shapes, holes = icon
+    # Возвращает прозрачность точек значка построчно: 0 - пусто, 255 - закрашено
+    shapes, holes = icon  # Фигуры рисунка и вырезы в них
     pixels = []
     for py in range(SIZE):
         for px in range(SIZE):
-            count = 0
+            count = 0  # Закрашено точек внутри пикселя
             for i in range(SCALE * SCALE):
+                # Координаты точки, пересчитанные из пикселей в сетку
                 x = (px + (i % SCALE + 0.5) / SCALE) * GRID / SIZE
                 y = (py + (i // SCALE + 0.5) / SCALE) * GRID / SIZE
                 count += any(s(x, y) for s in shapes) and not any(h(x, y) for h in holes)
@@ -96,19 +100,23 @@ def render(icon):
 def save_png(path, pixels):
     # Белый рисунок на прозрачном фоне, цвет задается стилем Image reColor
     def chunk(kind, data):
+        # Блок PNG: длина, тип, данные, контрольная сумма
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    # Строки изображения: нулевой байт (без фильтра) и точки RGBA
     rows = b"".join(b"\0" + b"".join(bytes((255, 255, 255, p)) for p in pixels[y * SIZE:(y + 1) * SIZE])
                     for y in range(SIZE))
+    # 8 - бит на канал, 6 - формат RGBA
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6, 0, 0, 0))
                 + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 
 
 def main():
+    # Файл для прошивки: шапка, затем данные и описание каждого значка
     text = ("/**\n * @file alert_icons.c\n * @brief Значки тревоги. Создано скриптом tools/make_alert_icons.py, "
             "вручную не править.\n */\n#include \"alert_icons.h\"\n")
     for name, icon in (("drone", DRONE), ("missile", MISSILE), ("unknown", UNKNOWN)):
-        pixels = render(icon)
+        pixels = render(icon)  # Прозрачность точек
         save_png(os.path.join(ASSETS, f"alert_{name}_{SIZE}.png"), pixels)
         text += f"\nstatic const uint8_t {name}_map[] = {{\n"
         for row in range(SIZE):

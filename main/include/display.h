@@ -33,8 +33,9 @@ void app_unlock();
 /** @brief Автоматический захват app_lock() до конца области видимости. */
 class AppLock {
 public:
-  AppLock() { app_lock(); }
-  ~AppLock() { app_unlock(); }
+  AppLock() { app_lock(); }    // Захват при создании объекта
+  ~AppLock() { app_unlock(); } // Освобождение при выходе из блока
+  // Копирование запрещено: иначе доступ освободился бы дважды
   AppLock(const AppLock &) = delete;
   AppLock &operator=(const AppLock &) = delete;
 };

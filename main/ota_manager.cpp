@@ -14,7 +14,7 @@
 #include <memory>              // Автоматическое освобождение буфера
 #include <string.h>            // strlen
 
-static const char *TAG = "OTA";
+static const char *TAG = "OTA";         // Метка сообщений в Serial
 static const size_t BUFFER_SIZE = 4096; // Часть прошивки: размер сектора Flash, байт
 static const int MAX_TIMEOUTS = 3;      // Допустимо ожиданий данных подряд
 
@@ -22,9 +22,9 @@ static const int MAX_TIMEOUTS = 3;      // Допустимо ожиданий �
 static bool is_password_valid(httpd_req_t *req) {
   char password[65] = ""; // До 64 символов и завершающий ноль
   if (httpd_req_get_hdr_value_str(req, "x-ota-password", password, sizeof(password)) != ESP_OK)
-    return false;
+    return false; // Заголовка нет или пароль слишком длинный
 
-  size_t length = strlen(OTA_PASSWORD);
+  size_t length = strlen(OTA_PASSWORD); // Длина правильного пароля
   if (strlen(password) != length)
     return false;
   unsigned char difference = 0; // Останется 0 только при полном совпадении
@@ -35,20 +35,24 @@ static bool is_password_valid(httpd_req_t *req) {
 
 /**
  * @brief Принимает прошивку и записывает ее в свободный раздел.
+ * @param req Запрос с файлом прошивки.
  * @param error_text Описание ошибки для экрана.
+ * @return ESP_OK, если прошивка записана и проверена.
  */
 static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
   *error_text = "Сбой инициализации";
+  // Свободный раздел: работающая прошивка остается нетронутой
   const esp_partition_t *partition = esp_ota_get_next_update_partition(nullptr);
   if (partition == nullptr || req->content_len > partition->size)
     return ESP_ERR_INVALID_SIZE;
 
+  // Буфер приема, освобождается при любом выходе из функции
   std::unique_ptr<char, decltype(&free)> buffer((char *)malloc(BUFFER_SIZE), free);
   if (!buffer)
     return ESP_ERR_NO_MEM;
 
   // Flash стирается по мере записи, поэтому передача начинается без долгой паузы
-  esp_ota_handle_t handle = 0;
+  esp_ota_handle_t handle = 0; // Дескриптор записи прошивки
   esp_err_t err = esp_ota_begin(partition, OTA_WITH_SEQUENTIAL_WRITES, &handle);
   if (err != ESP_OK)
     return err;
@@ -57,10 +61,11 @@ static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
   int last_percent = -1;  // Последнее выведенное значение
   int timeouts = 0;       // Ожиданий данных подряд
   while (received < req->content_len) {
-    size_t left = req->content_len - received;
+    size_t left = req->content_len - received; // Осталось принять байт
+    // Принято байт, 0 и меньше - ошибка или истекло ожидание
     int length = httpd_req_recv(req, buffer.get(), left < BUFFER_SIZE ? left : BUFFER_SIZE);
     if (length == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < MAX_TIMEOUTS)
-      continue;
+      continue; // Короткая пауза в сети: ждем дальше
     if (length <= 0) {
       *error_text = "Ошибка приема данных";
       esp_ota_abort(handle);
@@ -77,6 +82,7 @@ static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
     }
 
     received += (size_t)length;
+    // Экран обновляется раз в 1 %, чтобы не замедлять прием
     int percent = (int)((uint64_t)received * 100 / req->content_len);
     if (percent != last_percent) {
       update_screen_statusf("Обновление прошивки...\n%d%%", percent);
@@ -87,11 +93,13 @@ static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
   *error_text = "Сбой завершения";
   err = esp_ota_end(handle); // Проверка контрольной суммы
   if (err == ESP_OK)
-    err = esp_ota_set_boot_partition(partition);
+    err = esp_ota_set_boot_partition(partition); // Следующий запуск - с новой прошивки
   return err;
 }
 
+/** @brief Проверяет пароль, принимает прошивку и перезагружает часы. */
 esp_err_t ota_post_handler(httpd_req_t *req) {
+  // Проверки до начала приема
   if (!is_password_valid(req)) {
     ESP_LOGW(TAG, "Wrong password");
     httpd_resp_send_err(req, HTTPD_401_UNAUTHORIZED, "Wrong OTA password");
@@ -103,11 +111,12 @@ esp_err_t ota_post_handler(httpd_req_t *req) {
   }
 
   ESP_LOGI(TAG, "Update started, %u bytes", (unsigned)req->content_len);
+  // Главный цикл останавливается: экран занят ходом обновления
   app_set_paused(true);
   show_status_layer();
   update_screen_status("Обновление...\n0%");
 
-  const char *error_text = "";
+  const char *error_text = ""; // Этап, на котором произошла ошибка
   esp_err_t err = receive_firmware(req, &error_text);
   if (err == ESP_OK) {
     ESP_LOGI(TAG, "Update complete, restarting");
@@ -117,6 +126,7 @@ esp_err_t ota_post_handler(httpd_req_t *req) {
     esp_restart();
   }
 
+  // Ошибка: прежняя прошивка продолжает работать
   ESP_LOGE(TAG, "Update failed: %s", esp_err_to_name(err));
   update_screen_statusf("OTA %s\n[%s]", error_text, esp_err_to_name(err));
   httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, esp_err_to_name(err));
@@ -127,8 +137,10 @@ esp_err_t ota_post_handler(httpd_req_t *req) {
   return ESP_FAIL;
 }
 
+/** @brief Отменяет возврат к предыдущей прошивке. */
 void ota_confirm_firmware() {
-  esp_ota_img_states_t state;
+  esp_ota_img_states_t state; // Состояние работающей прошивки
+  // Подтверждение нужно только при первом запуске после обновления
   if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
       state == ESP_OTA_IMG_PENDING_VERIFY) {
     esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();

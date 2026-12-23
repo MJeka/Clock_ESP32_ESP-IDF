@@ -42,8 +42,8 @@ static const int BUFFER_ROWS = 20;    // Строк в буфере: 320 * 20 * 
 
 // Подсветка
 static const uint32_t BL_FREQ_HZ = 5000; // Частота ШИМ: 5 кГц, мерцание незаметно
-static const ledc_mode_t BL_MODE = LEDC_LOW_SPEED_MODE;
-static const ledc_channel_t BL_CHANNEL = LEDC_CHANNEL_0;
+static const ledc_mode_t BL_MODE = LEDC_LOW_SPEED_MODE; // Группа каналов ШИМ
+static const ledc_channel_t BL_CHANNEL = LEDC_CHANNEL_0;  // Канал ШИМ подсветки
 
 // =============================================================================
 // СОСТОЯНИЕ
@@ -54,8 +54,10 @@ static lv_disp_drv_t s_disp_drv;                 // Драйвер диспле�
 static lv_obj_t *s_status_label = nullptr;       // Текст служебного слоя
 static SemaphoreHandle_t s_mutex = nullptr;      // Защита LVGL и общих данных
 
+/** @brief Ждет освобождения общих данных и захватывает доступ. */
 void app_lock() { xSemaphoreTakeRecursive(s_mutex, portMAX_DELAY); }
 
+/** @brief Освобождает доступ к общим данным. */
 void app_unlock() { xSemaphoreGiveRecursive(s_mutex); }
 
 // =============================================================================
@@ -75,7 +77,7 @@ static bool on_transfer_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_d
 static void flush_display(lv_disp_drv_t *, const lv_area_t *area, lv_color_t *colors) {
   // Дисплей ждет старший байт первым: меняем байты местами (аналог setSwapBytes)
   uint32_t count = lv_area_get_size(area); // Число пикселей участка
-  uint16_t *pixels = (uint16_t *)colors;
+  uint16_t *pixels = (uint16_t *)colors; // Пиксели RGB565, по 2 байта
   for (uint32_t i = 0; i < count; i++)
     pixels[i] = __builtin_bswap16(pixels[i]);
 
@@ -87,14 +89,16 @@ static void flush_display(lv_disp_drv_t *, const lv_area_t *area, lv_color_t *co
 
 /** @brief Настраивает ШИМ подсветки. */
 static void init_backlight(int brightness) {
+  // Таймер задает частоту и разрядность ШИМ
   ledc_timer_config_t timer = {};
   timer.speed_mode = BL_MODE;
   timer.duty_resolution = LEDC_TIMER_8_BIT; // 8 бит: яркость 0-255
   timer.timer_num = LEDC_TIMER_0;
   timer.freq_hz = BL_FREQ_HZ;
-  timer.clk_cfg = LEDC_AUTO_CLK;
+  timer.clk_cfg = LEDC_AUTO_CLK; // Источник тактов выбирает драйвер
   ESP_ERROR_CHECK(ledc_timer_config(&timer));
 
+  // Канал выводит сигнал таймера на ножку подсветки
   ledc_channel_config_t channel = {};
   channel.gpio_num = PIN_BL;
   channel.speed_mode = BL_MODE;
@@ -106,15 +110,18 @@ static void init_backlight(int brightness) {
 
 /** @brief Настраивает SPI и контроллер ST7789. */
 static void init_panel() {
+  // --- Шина SPI ---
   spi_bus_config_t bus = {};
   bus.mosi_io_num = PIN_MOSI;
   bus.miso_io_num = -1; // Чтение из дисплея не используется
   bus.sclk_io_num = PIN_SCLK;
-  bus.quadwp_io_num = -1;
+  bus.quadwp_io_num = -1; // Линии четырехбитного режима не подключены
   bus.quadhd_io_num = -1;
+  // Самая большая передача - один буфер LVGL
   bus.max_transfer_sz = SCREEN_WIDTH * BUFFER_ROWS * sizeof(lv_color_t);
   ESP_ERROR_CHECK(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO));
 
+  // --- Канал обмена ---
   esp_lcd_panel_io_handle_t io = nullptr; // Канал обмена с дисплеем
   esp_lcd_panel_io_spi_config_t io_config = {};
   io_config.cs_gpio_num = PIN_CS;
@@ -126,15 +133,16 @@ static void init_panel() {
   io_config.cs_ena_pretrans = CS_MARGIN_BITS;
   io_config.cs_ena_posttrans = CS_MARGIN_BITS;
   io_config.trans_queue_depth = 10; // Очередь передач SPI
-  io_config.on_color_trans_done = on_transfer_done;
-  io_config.lcd_cmd_bits = 8;
-  io_config.lcd_param_bits = 8;
+  io_config.on_color_trans_done = on_transfer_done; // Сообщает LVGL о завершении передачи
+  io_config.lcd_cmd_bits = 8;                       // Длина команды, бит
+  io_config.lcd_param_bits = 8;                     // Длина параметра, бит
   ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)LCD_HOST, &io_config, &io));
 
+  // --- Контроллер дисплея ---
   esp_lcd_panel_dev_config_t panel_config = {};
   panel_config.reset_gpio_num = PIN_RST;
-  panel_config.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_BGR;
-  panel_config.bits_per_pixel = 16;
+  panel_config.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_BGR; // Порядок цветов матрицы: синий, зеленый, красный
+  panel_config.bits_per_pixel = 16;                       // Цвет RGB565
   ESP_ERROR_CHECK(esp_lcd_new_panel_st7789(io, &panel_config, &s_panel));
   ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));
   vTaskDelay(pdMS_TO_TICKS(120)); // После сброса ST7789 требует до 120 мс
@@ -163,21 +171,25 @@ static void init_panel() {
   for (const auto &reg : tuning)
     ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(io, reg.cmd, reg.data, reg.length));
 
-  ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, false));
+  ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, false)); // Инверсия цветов этой матрице не нужна
   // Ориентация: аналог tft.setRotation(1) - обмен осей и зеркалирование по X
   ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(s_panel, true));
   ESP_ERROR_CHECK(esp_lcd_panel_mirror(s_panel, true, false));
   ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));
 }
 
+/** @brief Запускает дисплей, LVGL и подсветку. */
 void display_init(int brightness) {
+  // Рекурсивный мьютекс: функции экрана вызывают друг друга под одной защитой
   s_mutex = xSemaphoreCreateRecursiveMutex();
   ESP_ERROR_CHECK(s_mutex != nullptr ? ESP_OK : ESP_ERR_NO_MEM);
 
   init_panel();
 
+  // --- LVGL: буфер отрисовки и драйвер экрана ---
   lv_init();
   size_t pixels = SCREEN_WIDTH * BUFFER_ROWS; // Размер буфера в пикселях
+  // Буфер в памяти, доступной DMA: SPI читает его без участия процессора
   lv_color_t *buffer = (lv_color_t *)heap_caps_malloc(pixels * sizeof(lv_color_t), MALLOC_CAP_DMA);
   ESP_ERROR_CHECK(buffer != nullptr ? ESP_OK : ESP_ERR_NO_MEM);
   lv_disp_draw_buf_init(&s_draw_buf, buffer, nullptr, pixels);
@@ -195,11 +207,13 @@ void display_init(int brightness) {
   init_backlight(brightness);
 }
 
+/** @brief Меняет заполнение ШИМ подсветки. */
 void display_set_brightness(int duty) {
   ledc_set_duty(BL_MODE, BL_CHANNEL, (uint32_t)duty);
   ledc_update_duty(BL_MODE, BL_CHANNEL);
 }
 
+/** @brief Передает LVGL прошедшее время и выполняет отрисовку. */
 void display_process() {
   static int64_t last_tick_us = esp_timer_get_time(); // Время прошлого вызова, мкс
   AppLock lock;
@@ -215,23 +229,25 @@ void display_process() {
 // СЛУЖЕБНЫЙ СЛОЙ
 // =============================================================================
 
+/** @brief Закрывает основной экран черным слоем с текстовой меткой. */
 void show_status_layer() {
   AppLock lock;
-  lv_obj_t *top_layer = lv_layer_top();
+  lv_obj_t *top_layer = lv_layer_top(); // Слой LVGL поверх всех экранов
   lv_obj_clear_flag(top_layer, LV_OBJ_FLAG_HIDDEN);
   lv_obj_set_style_bg_opa(top_layer, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(top_layer, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(top_layer, lv_color_hex(0x000000), 0); // Черный фон
 
   // Метка создается заново, если слой уже закрывали
   if (s_status_label == nullptr) {
     s_status_label = lv_label_create(top_layer);
-    lv_obj_set_style_text_color(s_status_label, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_color(s_status_label, lv_color_hex(0xFFFFFF), 0); // Белый текст
     lv_obj_set_style_text_font(s_status_label, &ui_font_roboto20, 0);
     lv_obj_set_style_text_align(s_status_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(s_status_label, LV_ALIGN_CENTER, 0, 0);
   }
 }
 
+/** @brief Удаляет метку, скрывает слой и перерисовывает основной экран. */
 void hide_status_layer() {
   AppLock lock;
   if (s_status_label != nullptr) {
@@ -241,21 +257,24 @@ void hide_status_layer() {
   lv_obj_t *top_layer = lv_layer_top();
   lv_obj_set_style_bg_opa(top_layer, LV_OPA_TRANSP, 0);
   lv_obj_add_flag(top_layer, LV_OBJ_FLAG_HIDDEN);
+  // Полная перерисовка: под слоем могли остаться старые данные
   lv_obj_invalidate(lv_scr_act());
   lv_refr_now(nullptr);
 }
 
+/** @brief Меняет текст на служебном слое. */
 void update_screen_status(const char *text) {
   AppLock lock;
   if (s_status_label == nullptr)
-    return;
+    return; // Слой скрыт
   lv_label_set_text(s_status_label, text);
   lv_refr_now(nullptr); // Перерисовка сразу, не дожидаясь главного цикла
 }
 
+/** @brief Форматирует сообщение и выводит его на служебном слое. */
 void update_screen_statusf(const char *format, ...) {
   char message[192]; // Самое длинное сообщение: SSID 32 символа, версия и IP
-  va_list args;
+  va_list args; // Переменные аргументы, как у printf
   va_start(args, format);
   vsnprintf(message, sizeof(message), format, args);
   va_end(args);

@@ -10,13 +10,13 @@
 #include <atomic>              // Флаг остановки
 #include <string.h>            // memcpy
 
-static const char *TAG = "DNS";
-static const int DNS_PORT = 53;
+static const char *TAG = "DNS";      // Метка сообщений в Serial
+static const int DNS_PORT = 53;      // Стандартный порт DNS
 static const int HEADER_SIZE = 12;   // Заголовок DNS-сообщения, байт
 static const int MAX_MESSAGE = 512;  // Предел сообщения DNS по UDP, байт
 static const int ANSWER_SIZE = 16;   // Запись типа A: 2+2+2+4+2+4 байта
 
-static std::atomic<bool> s_running{false};
+static std::atomic<bool> s_running{false}; // Работает ли сервер, false останавливает задачу
 
 /**
  * @brief Превращает запрос DNS в ответ прямо в буфере.
@@ -46,23 +46,24 @@ static int build_answer(uint8_t *message, int length) {
   message[7] = is_ipv4 ? 1 : 0;       // Число ответов: IPv6 у точки доступа нет
   memset(&message[8], 0, 4);          // Дополнительных записей нет
   if (!is_ipv4)
-    return pos;
+    return pos; // Ответ без записей: адреса такого типа нет
 
+  // Готовая запись с адресом часов в режиме точки доступа
   static const uint8_t answer[ANSWER_SIZE] = {
       0xC0, 0x0C,       // Ссылка на имя из вопроса (смещение 12)
       0x00, 0x01,       // Тип A
       0x00, 0x01,       // Класс IN
       0x00, 0x00, 0x00, 0x00, // Время жизни 0 с: телефон не запомнит адрес
       0x00, 0x04,       // Длина адреса
-      192,  168,  4,    1};
+      192,  168,  4,    1}; // Адрес 192.168.4.1
   memcpy(&message[pos], answer, sizeof(answer));
   return pos + ANSWER_SIZE;
 }
 
 /** @brief Задача DNS-сервера. Завершается после dns_server_stop(). */
 static void dns_task(void *) {
-  int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-  sockaddr_in address = {};
+  int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); // Сокет UDP, меньше 0 - ошибка
+  sockaddr_in address = {};                            // Порт 53 на всех интерфейсах
   address.sin_family = AF_INET;
   address.sin_port = htons(DNS_PORT);
   address.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -78,27 +79,31 @@ static void dns_task(void *) {
 
   static uint8_t message[MAX_MESSAGE + ANSWER_SIZE]; // Запрос и место для ответа
   while (s_running) {
-    sockaddr_in client;
-    socklen_t client_size = sizeof(client);
+    sockaddr_in client;                     // Адрес отправителя запроса
+    socklen_t client_size = sizeof(client); // Размер адреса
+    // Длина запроса, 0 и меньше - запроса нет
     int length = recvfrom(sock, message, MAX_MESSAGE, 0, (sockaddr *)&client, &client_size);
     if (length <= 0)
       continue; // Время ожидания истекло
-    int answer_length = build_answer(message, length);
+    int answer_length = build_answer(message, length); // 0 - отвечать не нужно
     if (answer_length > 0)
       sendto(sock, message, answer_length, 0, (sockaddr *)&client, client_size);
   }
 
+  // Сервер остановлен: освобождаем порт и удаляем задачу
   if (sock >= 0)
     close(sock);
   vTaskDelete(nullptr);
 }
 
+/** @brief Создает задачу DNS-сервера. */
 void dns_server_start() {
   if (s_running.exchange(true))
-    return;
+    return; // Сервер уже работает
   // Стек 3072 байта, приоритет 2
   if (xTaskCreate(dns_task, "dns_server", 3072, nullptr, 2, nullptr) != pdPASS)
     s_running = false;
 }
 
+/** @brief Просит задачу завершиться, это занимает до 500 мс. */
 void dns_server_stop() { s_running = false; }

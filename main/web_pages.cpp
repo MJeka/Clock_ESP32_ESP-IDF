@@ -9,8 +9,10 @@
 
 static const size_t CHUNK_SIZE = 1024; // Размер части страницы, байт
 
+/** @brief Добавляет текст к странице, заполненная часть отправляется. */
 PageWriter &PageWriter::operator+=(const char *text) {
-  size_t length = strlen(text);
+  size_t length = strlen(text); // Длина добавляемого текста, байт
+  // Текст не помещается: сначала отправляем накопленное
   if (buffer.size() + length > CHUNK_SIZE)
     flush();
   if (length > CHUNK_SIZE)
@@ -20,18 +22,21 @@ PageWriter &PageWriter::operator+=(const char *text) {
   return *this;
 }
 
+/** @brief Отправляет накопленную часть и очищает буфер. */
 void PageWriter::flush() {
   if (!buffer.empty())
     send(buffer.data(), buffer.size());
   buffer.clear();
 }
 
+/** @brief Отправляет данные браузеру одной частью. */
 void PageWriter::send(const char *data, size_t length) {
   // После первой ошибки (браузер закрыл соединение) отправку прекращаем
   if (result == ESP_OK)
     result = httpd_resp_send_chunk(request, data, (ssize_t)length);
 }
 
+/** @brief Отправляет остаток страницы и завершает ответ. */
 esp_err_t PageWriter::finish() {
   flush();
   if (result == ESP_OK)
@@ -153,8 +158,12 @@ static const char WEB_STYLE[] = R"=====(
 </style>
 )=====";
 
+/** @brief Формирует страницу по частям: разметка, формы, сведения и скрипт. */
 void write_index_page(PageWriter &s, const device_settings_t &settings, const std::string &networks,
-                      int wmo_code, const std::string &last_update, const char *alert_text) {
+                      int wmo_code, const std::string &last_update, const char *alert_text,
+                      const std::string &token_hint) {
+  // --- ЗАГОЛОВОК СТРАНИЦЫ ---
+  // Кодировка, значок вкладки, масштаб для телефона и стили
   s += "<html><head><meta charset='UTF-8'>";
   s += "<link rel='icon' href='data:image/svg+xml,<svg "
        "xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text "
@@ -173,12 +182,14 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const st
        "onclick='refreshWiFi()'>ОБНОВИТЬ СПИСОК СЕТЕЙ</button>";
   s += "<form action='/save' method='POST'>";
   s += "<label>Доступные сети</label>";
+  // Выбор из списка копируется в поле имени сети
   s += "<select name='ssid_select' id='ssid_select' "
        "onchange='document.getElementById(\"custom_ssid\").value=this.value'>";
   s += "<option value=''>-- Выберите сеть --</option>" + networks + "</select>";
   s += "<input type='text' name='custom_ssid' id='custom_ssid' "
        "placeholder='Имя сети (SSID)' value='" +
        html_escape(settings.ssid) + "'>";
+  // Поле пароля с кнопкой показа
   s += "<div class='pass-wrapper'><input type='password' name='pass' id='pass' "
        "placeholder='Пароль'>";
   s += "<div id='eye_icon' class='eye-btn eye-closed' "
@@ -192,6 +203,7 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const st
   // --- БЛОК НАСТРОЕК ЭКРАНА И ПОГОДЫ ---
   s += "<div class='card'><h2>Настройки устройства</h2><form "
        "action='/save_settings' method='POST'>";
+  // Город с подсказками из локальной базы
   s += "<label>Город (Поиск по локальной базе)</label>";
   s += "<input type='text' name='city' id='cityInput' list='citySuggestions' "
        "placeholder='Напр: Київ' autocomplete='off' "
@@ -199,6 +211,7 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const st
        html_escape(settings.city) + "'>";
   s += "<datalist id='citySuggestions'></datalist>";
 
+  // Яркость (0-255) и часы ночного режима (0-23)
   s += "<label>Яркость День (0-255)</label>";
   s += "<input type='number' name='d_br' min='0' max='255' value='" +
        std::to_string(settings.day_brightness) + "'>";
@@ -211,6 +224,16 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const st
   s += "<label>Конец ночи (час, 0-23)</label>";
   s += "<input type='number' name='n_en' min='0' max='23' value='" +
        std::to_string(settings.night_end_hour) + "'>";
+
+  // --- ВОЗДУШНАЯ ТРЕВОГА ---
+  // Список вместо флажка: снятый флажок браузер в форму не передает
+  s += "<label>Значок воздушной тревоги</label><select name='al_show'>";
+  s += std::string("<option value='1'") + (settings.show_alert_icon ? " selected" : "") + ">Показывать</option>";
+  s += std::string("<option value='0'") + (settings.show_alert_icon ? "" : " selected") + ">Не показывать</option></select>";
+  // Сам токен на страницу не передается, пустое поле оставляет прежний
+  s += "<label>Токен alerts.in.ua (пустое поле - без изменений)</label>";
+  s += "<input type='password' name='al_token' maxlength='128' autocomplete='new-password' placeholder='" +
+       (token_hint.empty() ? std::string("Не задан") : html_escape(token_hint)) + "'>";
 
   s += "<button type='submit' class='btn-save'>ОБНОВИТЬ "
        "НАСТРОЙКИ</button></form>";
@@ -268,6 +291,7 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const st
   s += "  });";
   s += "}";
 
+  /** Показывает или скрывает пароль Wi-Fi и меняет значок глаза. */
   s += "function togglePass(){";
   s += "  var x=document.getElementById('pass'); var "
        "icon=document.getElementById('eye_icon');";

@@ -8,13 +8,13 @@
 Запускать в ветке dev, когда все изменения закоммичены и проверены на часах.
 На GitHub скрипт ничего не отправляет: команда для отправки выводится в конце.
 """
-import os
-import re
-import subprocess
-import sys
+import os          # Пути к файлам
+import re          # Разбор номера версии
+import subprocess  # Запуск git
+import sys         # Аргументы и выход с ошибкой
 
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-VERSION_PATH = os.path.join(PROJECT_DIR, "version.json")
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))  # Корень проекта
+VERSION_PATH = os.path.join(PROJECT_DIR, "version.json")  # Файл с номером версии
 SUFFIX = "-idf"  # Пометка тега, как в versioning.py
 
 
@@ -33,10 +33,11 @@ def parse(number):
 
 
 def main():
+    # Единственный аргумент - номер новой версии
     if len(sys.argv) != 2 or not parse(sys.argv[1]):
         sys.exit("Usage: python3 release.py X.Y.Z")
-    number = sys.argv[1]
-    tag = number + SUFFIX
+    number = sys.argv[1]   # Номер X.Y.Z
+    tag = number + SUFFIX  # Имя тега, например 0.1.7-idf
 
     # Все проверки выполняются до первого изменения
     if git("symbolic-ref", "--short", "HEAD", check=False) not in ("dev", "heads/dev"):
@@ -48,6 +49,7 @@ def main():
     if git("merge-base", "--is-ancestor", "refs/heads/main", "HEAD", check=False) is None:
         sys.exit("[RELEASE] main has commits that are missing in dev")
 
+    # Номер должен быть больше записанного в version.json
     with open(VERSION_PATH, encoding="utf-8") as f:
         text = f.read()
     field = re.search(r'("version"\s*:\s*")([^"]*)(")', text)
@@ -56,6 +58,7 @@ def main():
     if parse(field.group(2)) and parse(number) <= parse(field.group(2)):
         sys.exit(f"[RELEASE] {number} is not newer than {field.group(2)}")
 
+    # Выпуск: номер, коммит, перенос в main, тег
     with open(VERSION_PATH, "w", encoding="utf-8") as f:
         f.write(text[:field.start(2)] + number + text[field.end(2):])
     git("commit", "-m", f"Версия {number}", "--", "version.json")

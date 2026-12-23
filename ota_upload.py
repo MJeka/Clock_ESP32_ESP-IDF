@@ -10,16 +10,16 @@
 
 Пароль и имя часов берутся из main/include/secrets.h.
 """
-import argparse
-import http.client
-import os
-import re
-import subprocess
-import sys
+import argparse    # Параметры командной строки
+import http.client # Передача файла по HTTP
+import os          # Пути к файлам
+import re          # Поиск текста по шаблону
+import subprocess  # Запуск внешних программ
+import sys         # Вывод и завершение с ошибкой
 
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-SECRETS_PATH = os.path.join(PROJECT_DIR, "main", "include", "secrets.h")
-FIRMWARE_PATH = os.path.join(PROJECT_DIR, "build", "Clock_ESP32.bin")
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))  # Корень проекта
+SECRETS_PATH = os.path.join(PROJECT_DIR, "main", "include", "secrets.h")  # Пароль и имя часов
+FIRMWARE_PATH = os.path.join(PROJECT_DIR, "build", "Clock_ESP32.bin")        # Готовая прошивка
 # Загрузчик протокола ArduinoOTA из установленного PlatformIO
 ESPOTA_PATH = os.path.expanduser("~/.platformio/packages/framework-arduinoespressif32/tools/espota.py")
 
@@ -30,6 +30,7 @@ TIMEOUT = 30           # Ожидание ответа часов, секунд
 
 
 def read_secret(name, text):
+    # Возвращает строковое значение #define из secrets.h
     match = re.search(r'^\s*#define\s+' + name + r'\s+"([^"]*)"', text, re.MULTILINE)
     if not match:
         sys.exit(f"[OTA] {name} not found in {SECRETS_PATH}")
@@ -44,16 +45,18 @@ def upload_arduino(host, path, password):
 
 
 def upload_http(host, path, password):
-    size = os.path.getsize(path)
+    # Отправляет прошивку на адрес /ota. Возвращает 0 при успехе, 1 при ошибке
+    size = os.path.getsize(path)  # Размер файла, байт
     connection = http.client.HTTPConnection(host, 80, timeout=TIMEOUT)
     try:
+        # Заголовки запроса, пароль передается отдельным полем
         connection.putrequest("POST", "/ota")
         connection.putheader("Content-Type", "application/octet-stream")
         connection.putheader("Content-Length", str(size))
         connection.putheader("x-ota-password", password)
         connection.endheaders()
 
-        sent = 0
+        sent = 0  # Отправлено байт
         with open(path, "rb") as f:
             try:
                 while chunk := f.read(CHUNK_SIZE):
@@ -64,7 +67,7 @@ def upload_http(host, path, password):
             except (BrokenPipeError, ConnectionResetError):
                 pass  # Часы отклонили файл: причина в ответе ниже
         print()
-        response = connection.getresponse()
+        response = connection.getresponse()  # Ответ часов: код и пояснение
         print(f"[OTA] {response.status}: {response.read().decode('utf-8', 'replace')}")
         return 0 if response.status == 200 else 1
     except (OSError, http.client.HTTPException) as error:
@@ -75,12 +78,14 @@ def upload_http(host, path, password):
 
 
 def main():
+    # Пароль и имя часов
     try:
         with open(SECRETS_PATH, encoding="utf-8") as f:
             secrets = f.read()
     except OSError:
         sys.exit(f"[OTA] File not found: {SECRETS_PATH}")
 
+    # Параметры командной строки
     parser = argparse.ArgumentParser(description="Clock_ESP32 Wi-Fi firmware upload")
     parser.add_argument("--host", default=read_secret("OTA_HOSTNAME", secrets) + ".local", help="clock IP address or name")
     parser.add_argument("--file", default=FIRMWARE_PATH, help="firmware .bin file")
@@ -91,10 +96,11 @@ def main():
     if not os.path.exists(args.file):
         sys.exit(f"[OTA] File not found: {args.file}\n[OTA] Build the project first: idf.py build")
     with open(args.file, "rb") as f:
-        magic = f.read(1)
+        magic = f.read(1)  # Первый байт файла
     if magic != bytes([IMAGE_MAGIC]) or os.path.getsize(args.file) > MAX_SIZE:
         sys.exit(f"[OTA] Not a valid ESP32 firmware: {args.file}")
 
+    # Способ передачи зависит от прошивки, которая сейчас на часах
     print(f"[OTA] {args.file} -> {args.host}")
     upload = upload_arduino if args.from_arduino else upload_http
     sys.exit(upload(args.host, args.file, read_secret("OTA_PASSWORD", secrets)))

@@ -1,7 +1,7 @@
 #ifndef UI_WEATHER_H
 #define UI_WEATHER_H
 
-#include <lvgl.h>
+#include <lvgl.h> // Тип изображения lv_img_dsc_t
 
 /**
  * @brief Структура для сопоставления WMO-кода с иконками LVGL.

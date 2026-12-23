@@ -21,6 +21,8 @@ struct device_settings_t {
   int32_t night_brightness;   // Яркость ночью (0-255)
   int32_t night_start_hour;   // Час начала ночного режима (0-23)
   int32_t night_end_hour;     // Час окончания ночного режима (0-23)
+  int32_t show_alert_icon;    // Показывать значок тревоги: 1 - да, 0 - нет
+  char alerts_token[129];     // Токен alerts.in.ua: до 128 символов + завершающий ноль
 };
 
 /** Текущие настройки. Доступ из разных задач - под app_lock() */
@@ -32,13 +34,13 @@ void settings_load();
 /** @brief Сохраняет имя и пароль Wi-Fi. @return true при успехе. */
 bool settings_save_wifi(const char *ssid, const char *password);
 
-/** @brief Сохраняет яркость, ночной режим и город из settings. @return true при успехе. */
+/** @brief Сохраняет яркость, ночной режим, город и параметры тревоги из settings. @return true при успехе. */
 bool settings_save_device();
 
 /** @brief Удаляет только имя и пароль Wi-Fi. */
 void settings_clear_wifi();
 
-/** @brief Удаляет все настройки. */
+/** @brief Удаляет все настройки, включая токен alerts.in.ua. */
 void settings_clear_all();
 
 #endif // SETTINGS_MANAGER_H

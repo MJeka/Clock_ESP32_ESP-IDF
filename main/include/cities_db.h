@@ -74,16 +74,19 @@ static const int CITIES_COUNT = sizeof(CITIES_DATABASE) / sizeof(CITIES_DATABASE
 /**
  * @brief Формирует описание города в JSON для автодополнения в веб-интерфейсе.
  * @param index Номер города в базе.
+ * @return Объект JSON с полями ru, ua, en, c, lat, lon.
  */
 inline std::string getCityJson(int index) {
   static const char *const FIELDS[] = {"ru", "ua", "en", "c", "lat", "lon"}; // Порядок полей в записи
-  std::string json;
+  std::string json;                           // Собираемый объект
   const char *value = CITIES_DATABASE[index]; // Начало текущего поля
   for (const char *field : FIELDS) {
     size_t length = strcspn(value, "|"); // Длина поля до разделителя
+    // Скобка перед первым полем, запятая перед остальными
     json += json.empty() ? "{\"" : ",\"";
     json += field;
     json += "\":\"" + std::string(value, length) + "\"";
+    // Переход к следующему полю через разделитель
     value += length + (value[length] == '|' ? 1 : 0);
   }
   return json + "}";

@@ -10,6 +10,7 @@
 
 /**
  * @brief Получает местное время.
+ * @param timeinfo Дата и время.
  * @return false, если время еще не синхронизировано.
  */
 bool get_local_time(struct tm *timeinfo);
