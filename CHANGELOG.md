@@ -5,24 +5,22 @@
 ## 0.2.1 (not released yet)
 
 ### Added
-- Three languages for the web page and the clock screen: English, Russian and Ukrainian, switched on the page. A new language is added with one file. Open tabs switch to the new language by themselves, and the city name is shown in the chosen language.
-- An optional password for the web page, with its own login page. Flashing over USB resets it.
-- A default password for updates over Wi-Fi (`clockota`), used when none is set in `secrets.h`; the `--password` option of `ota_upload.py`.
-- The `-dirty` ending in the version of a firmware built from uncommitted changes.
+- Three languages: English, Russian and Ukrainian, both on the web page and on the clock screen. The language is switched with buttons on the page, open tabs change by themselves. A new language is added with one file.
+- A password can be set for the web page. The password is optional.
+- A forgotten web page password is reset by flashing the clock over USB.
+- A default password for updates over Wi-Fi (`clockota`), if no other one is set. The previous password can be given right in the flashing command.
 - README and changelog in three languages.
 
 ### Changed
-- The access point is now protected by a password, different for every clock (it used to be open).
-- The weather is requested in a separate task.
+- The clock's access point is now protected by a password, different for every clock. Before, anyone could connect to it.
 
 ### Fixed
-- The screen no longer freezes while the weather is being requested.
-- The new firmware is confirmed only if the web server has started, otherwise the previous one comes back.
-- On the home network an unknown address now leads to the settings page, not to `192.168.4.1`.
+- The screen no longer freezes while the clock is asking for the weather.
+- If the web page of the clock does not start after an update, the clock returns to the previous firmware.
+- On the home network, opening a page the clock does not have (for example `http://Clock-ESP32.local/test`) now shows the settings page. Before, the browser showed nothing.
 
 ### Removed
-- Unused links in `version.json`.
-- Absolute paths of the developer's computer in the font files and the SquareLine project.
+- Paths from the developer's computer and links nobody used were removed from the project files.
 
 ## 0.2.0
 
