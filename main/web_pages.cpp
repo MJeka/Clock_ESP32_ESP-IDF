@@ -207,6 +207,15 @@ static const char WEB_SCRIPT[] = R"=====(
     showBanner();
   }
 
+  /* Пишет внизу, в "Обновлено", когда страница получила свежие данные (часы браузера) */
+  function showPageTime() {
+    const now = new Date();
+    const two = n => String(n).padStart(2, '0');  /* Две цифры: 7 -> "07" */
+    $('updated').textContent = two(now.getDate()) + '.' + two(now.getMonth() + 1) + '.' + now.getFullYear() + ' ' +
+      two(now.getHours()) + ':' + two(now.getMinutes()) + ':' + two(now.getSeconds());  /* ДД.ММ.ГГГГ ЧЧ:ММ:СС */
+  }
+  showPageTime();  /* Только что открытая страница свежая */
+
   /* --- Автообновление тревоги и погоды ---
      Меняется только текст и видимость блоков: поля формы не трогаются */
   function updateStatus() {
@@ -216,7 +225,7 @@ static const char WEB_SCRIPT[] = R"=====(
       $('alertLine').textContent = d.alert;
       showBanner();
       $('wmo').textContent = d.wmo;
-      $('updated').textContent = d.updated;
+      showPageTime();  /* Только после удачного ответа: без связи время не меняется */
       const time = d.updated.split(' ')[1];  /* Из "ДД.ММ.ГГГГ ЧЧ:ММ:СС" */
       $('weatherLine').hidden = !time;
       $('weatherTime').textContent = time ? time.slice(0, 5) : '';
@@ -425,7 +434,8 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const pa
   // --- СЛУЖЕБНАЯ ИНФОРМАЦИЯ (нужна для отладки) ---
   s += "<div class='c'><h3>Служебная информация</h3><div class='m' style='line-height:1.8'>";
   s += "Код погоды (WMO): <span id='wmo'>" + std::to_string(state.wmo_code) + "</span><br>";
-  s += "Обновлено: <span id='updated'>" + state.last_update + "</span><br>";
+  // Когда обновилась страница (не погода): время ставит скрипт по часам браузера
+  s += "Обновлено: <span id='updated'></span><br>";
   s += std::string("Воздушная тревога: <span id='alertLine'>") + alert_text + "</span><br>";
   s += "Версия прошивки: " BUILD_VERSION "</div></div></div>";
 
