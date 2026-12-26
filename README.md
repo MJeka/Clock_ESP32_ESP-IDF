@@ -89,7 +89,7 @@ Another weather source is connected through the `WeatherProvider` interface from
 
 Every 30 seconds the clock asks [alerts.in.ua](https://alerts.in.ua) whether there is an alert in the chosen city. This needs a free token, a personal access key. Tokens are issued through the [request form](https://alerts.in.ua/api-request) and entered on the clock's web page. The token is kept after firmware updates. It can also be written into `ALERTS_TOKEN` before the build: that token is used as long as nothing has been entered on the page.
 
-The alert display is switched off on the web page. The alert block and the token field then disappear from the page, and only the alert line at the bottom remains. The alert state in words is always written at the bottom of the web page too.
+The alert display is switched off on the web page. The alert block and the token field then disappear from the page, and only the alert line at the bottom remains. The alert state is also indicated at the bottom of the web page.
 
 ![Alert icon to the right of the date](images/alert.en.png)
 
