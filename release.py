@@ -15,7 +15,6 @@ import sys         # Аргументы и выход с ошибкой
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))  # Корень проекта
 VERSION_PATH = os.path.join(PROJECT_DIR, "version.json")  # Файл с номером версии
-SUFFIX = "-idf"  # Пометка тега, как в versioning.py
 
 
 def git(*args, check=True):
@@ -37,7 +36,7 @@ def main():
     if len(sys.argv) != 2 or not parse(sys.argv[1]):
         sys.exit("Usage: python3 release.py X.Y.Z")
     number = sys.argv[1]   # Номер X.Y.Z
-    tag = number + SUFFIX  # Имя тега, например 0.1.7-idf
+    tag = number  # Имя тега совпадает с номером, например 0.2.1
 
     # Все проверки выполняются до первого изменения
     if git("symbolic-ref", "--short", "HEAD", check=False) not in ("dev", "heads/dev"):
@@ -63,7 +62,7 @@ def main():
         f.write(text[:field.start(2)] + number + text[field.end(2):])
     git("commit", "-m", f"Версия {number}", "--", "version.json")
     git("fetch", ".", "refs/heads/dev:refs/heads/main")  # Переносит main на dev без переключения ветки
-    git("tag", "-a", tag, "-m", f"Версия {number} на ESP-IDF")
+    git("tag", "-a", tag, "-m", f"Версия {number}")
 
     print(f"[RELEASE] {tag} is ready. Build and flash it, then push:")
     print(f"git push origin refs/heads/main refs/heads/dev refs/tags/{tag}")

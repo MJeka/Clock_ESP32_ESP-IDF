@@ -12,7 +12,7 @@ import subprocess  # Запуск внешних программ
 import sys         # Вывод и завершение с ошибкой
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))  # Корень проекта
-SUFFIX = "-idf"  # Отличает эту прошивку от Arduino-версии с тем же номером
+OLD_SUFFIX = "-idf"  # Пометка тегов до 0.2.0 включительно: в версии прошивки не показывается
 MAX_LENGTH = 31  # Предел длины версии в описании приложения ESP-IDF (32 байта с нулем)
 
 
@@ -31,11 +31,10 @@ def parse_release(text):
 
 
 def get_build_version():
-    # Последний тег или хеш коммита с пометкой ESP-IDF
+    # Последний тег (или хеш коммита, если тегов нет). У старых тегов пометка убирается:
+    # 0.2.0-idf -> 0.2.0, 0.2.0-idf-3-gabc1234 -> 0.2.0-3-gabc1234
     version = git_output("describe", "--tags", "--always") or "v0.0.0"
-    if SUFFIX not in version:
-        version += SUFFIX
-    return version[:MAX_LENGTH]
+    return version.replace(OLD_SUFFIX, "", 1)[:MAX_LENGTH]
 
 
 def update_version_file(path):
@@ -52,7 +51,7 @@ def update_version_file(path):
         return  # Поля version нет
     current = parse_release(field.group(2))  # Записанный номер или None
 
-    # Ветка выпуска (например, idf-0.1.6) однозначно задает номер
+    # Ветка выпуска (например, 0.1.6) однозначно задает номер
     release = parse_release(git_output("symbolic-ref", "--short", "HEAD").removeprefix("heads/"))
     if release is None:
         # В остальных ветках берем последний тег, но не понижаем записанный номер
