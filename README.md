@@ -224,7 +224,7 @@ This setting applies until a language is picked on the page itself.
 
 ### How a language file looks
 
-It is a plain text file. Every line holds a key, the `=` sign and the text a person will see. Lines starting with `#` and empty lines are notes and change nothing on the clock. Here is a piece of `en.txt`:
+It is a plain text file. Every line holds a key, the `=` sign and the text a person will see. Lines starting with `#` are notes for people, empty lines are there for readability. Neither affects the clock. Here is a piece of `en.txt`:
 
 ```
 # Name of the language on the button
@@ -238,7 +238,7 @@ password=Password
 day_0=SU
 ```
 
-The keys (`title`, `password`) are the same in all files, only the text on the right differs. Keys starting with `scr_` and `day_` are the words on the clock screen, the rest belong to the web page.
+The keys (`title`, `password`) are the same in all files; only the text on the right differs. Keys starting with `scr_` and `day_` are the words on the clock screen, the rest belong to the web page.
 
 ### Adding a language
 
@@ -313,7 +313,7 @@ The clock has three different passwords:
 
 It is needed when setting up the clock from a phone. `XXXX` in the network name is the last two bytes of the board's MAC address, so every clock has its own characters. The password is the word `clock` followed by the same four characters. For example, the password of the `ESP-CLOCK-1A2B` network is `clock1A2B`.
 
-There is nothing to look up: the name and the password are written on the clock screen. This only keeps out passers-by, since the password is easy to guess from the network name. The rule itself can be changed only in the code: `AP_PASSWORD_PREFIX` in `main/wifi_manager.cpp` (the password must be at least 8 characters long).
+There is no need to remember them: the name and the password are written on the clock screen. This only keeps out passers-by, since the password is easy to guess from the network name. The rule itself can be changed only in the code: `AP_PASSWORD_PREFIX` in `main/wifi_manager.cpp` (the password must be at least 8 characters long).
 
 ### Password for updating over Wi-Fi (OTA)
 
@@ -347,7 +347,7 @@ Right after that the page asks for the new password, and from then on it asks ev
 
 *This is what the login page looks like.*
 
-The browser remembers the login and keeps it until the browser is closed. After the clock restarts, the password has to be entered again.
+The browser remembers the login until the browser is closed. After the clock restarts, the password has to be entered again.
 
 **Changing or removing the password** is possible only for someone already logged in. To change it, type a new password into both fields of the "Page password" section. To remove it, leave both fields empty and save, or press "Remove password".
 

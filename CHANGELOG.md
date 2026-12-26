@@ -5,10 +5,10 @@
 ## 0.2.1 (not released yet)
 
 ### Added
-- Three languages: English, Russian and Ukrainian, both on the web page and on the clock screen. The language is switched with buttons on the page, open tabs change by themselves. A new language is added with one file.
+- Three languages: English, Russian and Ukrainian, both on the web page and on the clock screen. The language is switched with buttons on the page, and open tabs change by themselves. A new language is added with one file. The city name is shown in the chosen language.
 - A password can be set for the web page. The password is optional.
 - A forgotten web page password is reset by flashing the clock over USB.
-- A default password for updates over Wi-Fi (`clockota`), if no other one is set. The previous password can be given right in the flashing command.
+- A default password for updates over Wi-Fi (`clockota`), used if no other password is set. The previous password can be given right in the flashing command.
 - README and changelog in three languages.
 
 ### Changed
@@ -16,7 +16,7 @@
 
 ### Fixed
 - The screen no longer freezes while the clock is asking for the weather.
-- If the web page of the clock does not start after an update, the clock returns to the previous firmware.
+- If the web page of the clock does not start after an update, the clock returns to the previous firmware at the next power-on.
 
 ### Removed
 - Paths from the developer's computer and links nobody used were removed from the project files.
