@@ -2,7 +2,7 @@
 
 **English** · [Русский](CHANGELOG.ru.md) · [Українська](CHANGELOG.uk.md) · [README](README.md)
 
-## 0.2.1
+## 0.2.1 (26.12.2026)
 
 ### Added
 - Three languages: English, Russian and Ukrainian, both on the web page and on the clock screen. The language is switched with buttons on the page, and open tabs change by themselves. A new language is added with one file. The city name is shown in the chosen language.
