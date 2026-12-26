@@ -52,7 +52,15 @@ void wifi_scan_start();
 /** @brief Состояние поиска: WIFI_SCAN_IDLE, WIFI_SCAN_RUNNING или число сетей. */
 int wifi_scan_status();
 
-/** @brief Собирает список найденных сетей в виде тегов <option>. */
-std::string wifi_get_network_options();
+/**
+ * @brief Собирает список найденных сетей для веб-страницы.
+ * Одинаковые имена (несколько точек одной сети) объединяются, остается самый сильный сигнал.
+ * @return JSON вида {"status":N,"list":[{"s":"имя","r":-40,"l":1}]}:
+ *         status - состояние поиска, r - сигнал в dBm, l - сеть с паролем.
+ */
+std::string wifi_get_networks_json();
+
+/** @brief Уровень сигнала сети, к которой подключены часы, dBm. 0 - не подключены. */
+int wifi_get_rssi();
 
 #endif // WIFI_MANAGER_H

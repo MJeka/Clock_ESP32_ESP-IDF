@@ -5,6 +5,7 @@
 #include "web_pages.h"
 #include "cities_db.h" // Локальная база городов
 #include "web_utils.h" // Экранирование HTML
+#include <stdio.h>     // snprintf
 #include <string.h>    // strlen
 
 static const size_t CHUNK_SIZE = 1024; // Размер части страницы, байт
@@ -45,297 +46,399 @@ esp_err_t PageWriter::finish() {
 }
 
 /**
- * @brief CSS-стили для веб-интерфейса.
- * Содержат настройки адаптивной верстки (Flexbox), темную тему и стилизацию
- * карточек.
+ * @brief CSS-стили веб-интерфейса: темная тема и карточки разделов.
+ * На узком экране блоки идут друг под другом, на широком - в две колонки.
+ * Системные выпадающие списки не используются: на разных устройствах они выглядят по-разному.
  */
 static const char WEB_STYLE[] = R"=====(
 <style>
-  /* Основные параметры страницы */
-  body { 
-    font-family: sans-serif; 
-    background: #1a1a1a; 
-    color: #eee; 
-    margin: 0; 
-    padding: 20px 10px; 
-    display: flex; 
-    flex-direction: column; 
-    align-items: center; 
-  }
+  /* Основные параметры страницы. color-scheme: системные элементы тоже темные */
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px 12px; background: #141414; color: #eee; font: 15px sans-serif; }
+  .wrap { max-width: 390px; margin: 0 auto; }
+  [hidden] { display: none !important; }
 
-  /* Контейнер для центрирования карточек и ограничения максимальной ширины */
-  .container { 
-    width: 100%; 
-    max-width: 360px; 
-    display: flex; 
-    flex-direction: column; 
-    gap: 15px; 
-  }
+  /* Карточки разделов и сообщения */
+  .c { background: #232323; border: 1px solid #383838; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  h3 { margin: 0 0 12px; font-size: 17px; }
+  .red { background: #4a1518; border-color: #b3323b; }
+  .yellow { background: #46380f; border-color: #b8962b; }
+  .ok { background: #153b22; border: 1px solid #28a745; border-radius: 9px; padding: 11px; text-align: center; margin-bottom: 12px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .m { color: #999; font-size: 13px; }
+  .hint { color: #888; font-size: 12px; margin-top: 5px; }
+  .warn { color: #ffb347; }
 
-  /* Стили карточек разделов */
-  .card { 
-    background: #2a2a2a; 
-    padding: 20px; 
-    border-radius: 12px; 
-    box-sizing: border-box; 
-    border: 1px solid #444; 
-    width: 100%; 
-    text-align: center;
-  }
+  /* Поля ввода и подписи. 16px - чтобы телефон не увеличивал страницу при наборе */
+  label { display: block; color: #aaa; font-size: 13px; margin-top: 14px; }
+  .f { width: 100%; background: #303030; color: #fff; border: 0; border-radius: 9px; padding: 12px; margin-top: 6px; font-size: 16px; }
+  input[type=range] { width: 100%; accent-color: #3b8cff; margin: 8px 0 0; }
 
-  h2 { margin-top: 0; font-size: 22px; color: #fff; }
-  
-  /* Элементы управления: поля ввода, выпадающие списки */
-  input, select, button { 
-    width: 100%; 
-    padding: 14px; 
-    margin: 10px 0; 
-    border-radius: 8px; 
-    border: none; 
-    font-size: 16px; 
-    box-sizing: border-box; 
-  }
-  
-  input, select { background: #333; color: #fff; }
-  
-  /* Подписи к полям ввода */
-  label { 
-    display: block; 
-    text-align: left; 
-    font-size: 14px; 
-    color: #aaa; 
-    margin-top: 5px; 
-    padding-left: 2px;
-  }
-  
-  /* Стилизация кнопок */
-  button { background: #008cff; color: white; font-weight: bold; cursor: pointer; }
-  .btn-save { background: #28a745; }
-  
-  /* Специфический стиль для кнопки обновления сетей */
-  .btn-refresh { background: #555; margin-top: 0; margin-bottom: 20px; font-size: 13px; padding: 10px; }
-  
-  /* Кнопка сброса (красная) */
-  .btn-reset { background: #dc3545; margin-top: 5px; }
-  
-  /* Кнопка перезагрузки (оранжевая/желтая) */
-  .btn-reboot { background: #fd7e14; margin-top: 20px; }
-  
-  /* Ссылка для полного сброса настроек */
-  .reset-link { 
-    color: #ff4444; 
-    text-decoration: none; 
-    font-size: 14px; 
-    display: block; 
-    margin-top: 15px; 
-    font-weight: bold;
-  }
-  
-  /* Стили для поля пароля с кнопкой переключения видимости */
-  .pass-wrapper { position: relative; width: 100%; }
-  .pass-wrapper input { padding-right: 45px; }
-  
-  .eye-btn {
-    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-    width: 30px; height: 30px; cursor: pointer; z-index: 10;
-    background-size: 24px; background-repeat: no-repeat; background-position: center;
-    filter: brightness(0) invert(0.8);
-    opacity: 0.7;
-    transition: opacity 0.2s;
-  }
-  .eye-btn:hover { opacity: 1; }
-  
-  /* Иконки глаза (Base64) */
-  .eye-open{ background-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAQAAADZc7J/AAAACXBIWXMAAA53AAAOdwHGnZK7AAACGUlEQVRIx+3Uy2/MURwF8E9H00kTqh4h6hGNWKjSkiBYEBUSr4Wy6Ia/QFig7crW0iORSkiwFSuCv2BKaqEeLeqV6EyxoEEi03T6tdCOX5tRj8TOuav7+N57vuecXP7jn6NM2a8OlELKHMvVqzXTFF9k9XjgtaHfeTNtozMe+yoSY1i/q/aZPjmDlDUO2ala+OilV94pqLLIUjXK5WWccvtnTGY74a2Ql3HUatOKOxVqtbhmUPjsnIWlyhvcVjCiywEzkNKg3RWXtWuQQlqTG4aEjPUTy7frFQadNA9UajVQVCDnuEpQ5YgB4YVdyfJm/UKfZuWjyrTKK+jWoUO3grzjo3qV2eqhkLN3rHyPnNBlbfHCVXLCBTWgxkUhqzHRbqeQtQOaPBfuqE8wahfum1+cL9AttCVO1OkUntnME6HXynHWXhY6xml0Xrg0bqXRU6E3ZcRvBLYEQnzP0SbPhE7L/qiFFe4Kz22BHbJCJtHGr0Rc556Qs3tsYa+c8EBT0aqf21iuWZ/Q/8NG2OWFMOCwqkmDVOOkQaHHtomirJcRhly3RRopjaNRbhuN8kwH3TOi4JaGUroudM5nYdA1LWpVFHemWe2YTnnhrRNmJT1PIm27IzZIG5bV541Pppir1hLVynx001ldRibzt9p+V/UbHvehfPXIaRsTrEoyGEOFxVaqM99UBR+88lCP95O/XBp/k9H/+FN8A2QS1V8nEhPbAAAAAElFTkSuQmCC'); }
-  .eye-closed{ background-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAQAAADZc7J/AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAChUlEQVRIx+XVzWsUVhQF8N9kFDMZP8DYkCAiGGOGVOtKiphuFCIKklVog6S7rApas3HRBnfFP6C40Gxs3fmB0IVuTKLRYnVtUXGs1sEhCbMwYGgSZ56LmUzejKMuXBXv8r5z3r33vPPe4zONDTZ8Cj3jukvWfwzWJK3NFlu0SWuq5rvdElxb3mBVA+oaGfvssd0XUpg364l77nhom3O+MeVHc43rpvW7bFYQLCrIySlYFAQzLvtLcEv3CiFR0/TXTuqTknfHlAfyXiOtw0699tuIKcMeNard4oS8IOuUHqtBsw4dmsFXHlSqN9lpXT291RmL5o3JVLpqN2JCVta44/a5WW1+wAtntMb0TS4IXhq2ppLZZVLJkmnTliwpRLN/b0bJ7zYt09cZEzx1qLphuwnBXd/p0mnUYo10CUc8E5wrD5I0quhffVFHI4K7OkGXiXrlcUjOGz9LMqDglcEaOceVKpmybcrS7ZaKUEfNKRjgseC0ZLS0Wda0HTV0Bt22OUIlnRY8buTE5eiquG7YI51+URIawQYUzDlaM8INRaPGo9mHBDe0RKhBr8ojJP3kjZzD0eJxRQsRfYf7gpEI0eeFYllE1joreK6/auze6rknbDPkvmBCe3QGTwVjK35s9ZuSaT9IvSPdM0Ulk3ZVsM2G5QUXVowEG/1qwX/OOxyZdrfb/jFupFI9IWPMvIV6K5elOyan5HU0e7MO7ZXLtFqPU7KCvBM1ckYxVKUn9DroS1tt1eOAYy56KZh31d7ofaqJbpPV6t+atVT3oMy6ol+6lrQqoq/YJqnoD53apDDjb0/c86eHFt7nuvWu1V2ZhJaGj+p7N7jkuszHYB+KT/ws/sfxFt2N6XbIrTXBAAAAAElFTkSuQmCC'); }
-  .version-info { 
-    color: #666; 
-    font-size: 12px; 
-    margin-top: 20px; 
-    text-align: center; 
-    width: 100%;
+  /* Кнопки */
+  button { font: inherit; color: #fff; cursor: pointer; }
+  .btn { width: 100%; background: #28a745; border: 0; border-radius: 9px; padding: 14px; font-weight: bold; margin-bottom: 12px; }
+  .blue { background: #3b8cff; margin: 16px 0 0; }
+  .btn:disabled { opacity: 0.6; }
+  .b2 { width: 100%; background: none; border: 1px solid #555; border-radius: 9px; padding: 13px; font-weight: bold; margin-top: 10px; }
+  .orange { background: #b8620f; border: 0; }
+  .danger { color: #ff8b8b; border-color: #8c3a3a; }
+  .danger.full { color: #ff5a5a; border-color: #dc3545; }
+  .a { background: none; border: 0; color: #6aa9ff; padding: 0; }
+
+  /* Переключатель: сам флажок прозрачный, рисуется соседний элемент */
+  .sw-row { margin: 0; color: #eee; font-size: 15px; cursor: pointer; }
+  .sw-row input { position: absolute; opacity: 0; }
+  .sw { width: 46px; height: 26px; border-radius: 13px; background: #555; position: relative; flex: none; }
+  .sw:after { content: ''; position: absolute; width: 22px; height: 22px; border-radius: 11px; background: #fff; left: 2px; top: 2px; transition: left 0.15s; }
+  input:checked + .sw { background: #28a745; }
+  input:checked + .sw:after { left: 22px; }
+  input:focus-visible + .sw { outline: 2px solid #6aa9ff; }
+
+  /* Свои списки: города и сети */
+  .list { background: #303030; border-radius: 9px; margin-top: 6px; overflow: hidden; }
+  .list:empty { display: none; }
+  .item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid #3a3a3a; padding: 11px 12px; }
+  .item:first-child { border-top: 0; }
+  .item b { flex: 1; font-weight: normal; overflow: hidden; text-overflow: ellipsis; }
+  .item.sel { background: #173a63; }
+
+  /* Выбор часа ночного режима: кнопка и сетка 6 x 4 */
+  .hours { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 6px; }
+  .hours button { background: #303030; border: 0; border-radius: 7px; padding: 9px 0; }
+  .hours button.sel { background: #3b8cff; }
+  .half { flex: 1; text-align: left; }
+
+  /* Сворачиваемые разделы */
+  summary { display: flex; justify-content: space-between; font-weight: bold; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary:after { content: '\203A'; }
+  details[open] summary:after { content: '\2304'; }
+
+  /* Широкий экран: две колонки, карточки не разрываются */
+  @media (min-width: 800px) {
+    .wrap { max-width: 796px; columns: 2; column-gap: 16px; }
+    .c, .ok, .btn { break-inside: avoid; }
   }
 </style>
 )=====";
 
-/** @brief Формирует страницу по частям: разметка, формы, сведения и скрипт. */
-void write_index_page(PageWriter &s, const device_settings_t &settings, const std::string &networks,
-                      int wmo_code, const std::string &last_update, const char *alert_text,
-                      const std::string &token_hint) {
+/**
+ * @brief Скрипт страницы. Перед ним объявляются: cities - база городов,
+ * connected - подключены ли часы к домашней сети.
+ * Названия сетей и городов выводятся только через textContent: разметка в них не выполняется.
+ */
+static const char WEB_SCRIPT[] = R"=====(
+  const $ = id => document.getElementById(id);
+
+  /* Создает элемент с классом и текстом */
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    e.className = cls || '';
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  /* --- Город: поиск по базе на трех языках --- */
+  function searchCity() {
+    const q = $('cityInput').value.trim().toLowerCase();
+    const list = $('cityList');
+    list.textContent = '';
+    $('cityValue').value = '';  /* Пока город не выбран из списка, он не меняется */
+    $('cityHint').classList.toggle('warn', q !== '');
+    if (q.length < 2) return;
+    cities.filter(c => [c.ru, c.ua, c.en].some(n => n.toLowerCase().includes(q))).slice(0, 8).forEach(c => {
+      /* Латиница - английское название, иначе украинское или русское, смотря что совпало */
+      const name = /[a-z]/.test(q) ? c.en : c.ua.toLowerCase().includes(q) ? c.ua : c.ru;
+      const b = el('button', 'item');
+      b.type = 'button';
+      b.append(el('b', '', name), el('span', 'm', c.c));
+      b.onclick = () => {
+        $('cityInput').value = name;
+        $('cityValue').value = [name, c.c, c.lat, c.lon].join(',');  /* Название, страна, координаты */
+        $('cityHint').classList.remove('warn');
+        list.textContent = '';
+      };
+      list.append(b);
+    });
+  }
+
+  /* Не дает сохранить набранный, но не выбранный город */
+  function checkForm() {
+    if (!$('cityHint').classList.contains('warn')) return true;
+    $('cityInput').focus();
+    alert('Выберите город из списка под полем (или очистите поле, чтобы оставить прежний)');
+    return false;
+  }
+
+  /* --- Яркость: в часы уходит 0-255, на странице проценты --- */
+  function showPercent(input) {
+    $(input.name + '_p').textContent = Math.round(input.value * 100 / 255) + '%';
+  }
+
+  /* --- Часы ночного режима: кнопка открывает сетку 0..23 --- */
+  function hourText(h) { return String(h).padStart(2, '0') + ':00'; }
+  function pickHour(name) {
+    const grid = $('hours');
+    if (!grid.hidden && grid.dataset.name === name) { grid.hidden = true; return; }  /* Повторное нажатие */
+    grid.dataset.name = name;
+    grid.textContent = '';
+    for (let h = 0; h < 24; h++) {
+      const b = el('button', +$(name).value === h ? 'sel' : '', h);
+      b.type = 'button';
+      b.onclick = () => { $(name).value = h; $(name + '_t').textContent = hourText(h); grid.hidden = true; };
+      grid.append(b);
+    }
+    grid.hidden = false;
+  }
+
+  /* --- Тревога: выключенный переключатель прячет красный блок и поле токена --- */
+  let alertLevel = +$('alertBanner').dataset.level;  /* 0 - нет, 1 - желтый, 2 - красный */
+
+  /* Красный блок виден, если тревога объявлена и переключатель включен */
+  function showBanner() {
+    const banner = $('alertBanner');
+    banner.className = 'c ' + (alertLevel === 2 ? 'red' : 'yellow');
+    banner.hidden = !alertLevel || !document.querySelector('input[type=checkbox][name=al_show]').checked;
+  }
+
+  function toggleAlert(on) {
+    $('tokenBlock').hidden = !on;
+    showBanner();
+  }
+
+  /* --- Автообновление тревоги и погоды ---
+     Меняется только текст и видимость блоков: поля формы не трогаются */
+  function updateStatus() {
+    fetch('/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()).then(d => {
+      alertLevel = d.level;
+      $('alertText').textContent = d.alert;
+      $('alertLine').textContent = d.alert;
+      showBanner();
+      $('wmo').textContent = d.wmo;
+      $('updated').textContent = d.updated;
+      const time = d.updated.split(' ')[1];  /* Из "ДД.ММ.ГГГГ ЧЧ:ММ:СС" */
+      $('weatherLine').hidden = !time;
+      $('weatherTime').textContent = time ? time.slice(0, 5) : '';
+    }).catch(() => {});  /* Часы не ответили: остаются прежние значения, повторим позже */
+  }
+
+  /* Раз в 30 с, пока вкладка видна, и сразу при возвращении на нее */
+  setInterval(() => { if (!document.hidden) updateStatus(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) updateStatus(); });
+
+  /* --- Пароль Wi-Fi --- */
+  function togglePass() {
+    const p = $('pass'), show = p.type === 'password';
+    p.type = show ? 'text' : 'password';
+    $('eye').textContent = show ? 'скрыть' : 'показать';
+  }
+
+  /* --- Список сетей --- */
+  const current = $('ssid').value;  /* Сеть, сохраненная в часах */
+
+  /* Четыре полоски сигнала */
+  function bars(rssi) {
+    const n = rssi > -55 ? 4 : rssi > -67 ? 3 : rssi > -80 ? 2 : 1;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('width', 18);
+    svg.setAttribute('height', 14);
+    for (let i = 0; i < 4; i++) {
+      const r = document.createElementNS(ns, 'rect');
+      const a = { x: i * 5, y: 10 - i * 3, width: 3, height: 4 + i * 3, fill: i < n ? '#eee' : '#555' };
+      for (const k in a) r.setAttribute(k, a[k]);
+      svg.append(r);
+    }
+    return svg;
+  }
+
+  /* Рисует список найденных сетей: сигнал, имя, отметки "подключено" и "с паролем".
+     Нажатие на сеть подставляет ее имя в поле формы */
+  function drawNetworks(data) {
+    const list = $('netList');
+    list.textContent = '';
+    data.list.forEach(net => {
+      const b = el('button', 'item' + (net.s === $('ssid').value ? ' sel' : ''));
+      b.type = 'button';
+      b.title = net.r + ' dBm';
+      b.append(bars(net.r), el('b', '', net.s));
+      if (connected && net.s === current) b.append(el('span', 'm', 'подключено ✓'));
+      if (net.l) b.append(el('span', 'm', '🔒'));
+      b.onclick = () => {
+        $('ssid').value = net.s;
+        list.querySelectorAll('.sel').forEach(x => x.classList.remove('sel'));
+        b.classList.add('sel');
+        $('pass').focus();
+      };
+      list.append(b);
+    });
+    $('netInfo').textContent = data.status > 0 ? 'Найдено сетей: ' + data.list.length : 'Сети не найдены';
+  }
+
+  /* Опрашивает часы, пока поиск не закончится (не дольше 20 попыток) */
+  function loadNetworks(tries) {
+    $('netInfo').textContent = 'Поиск сетей...';
+    fetch('/networks').then(r => r.json()).then(data => {
+      if (data.status >= 0) drawNetworks(data);
+      else if (tries < 20) setTimeout(() => loadNetworks(tries + 1), 1500);
+      else $('netInfo').textContent = 'Поиск не завершился, нажмите «Обновить»';
+    }).catch(() => { $('netInfo').textContent = 'Часы не отвечают, нажмите «Обновить»'; });
+  }
+
+  /* Новый поиск без перезагрузки страницы: введенные значения остаются */
+  function refreshNetworks() {
+    $('netInfo').textContent = 'Поиск сетей...';
+    $('netList').textContent = '';
+    fetch('/scan_trigger').then(() => loadNetworks(0))
+      .catch(() => { $('netInfo').textContent = 'Часы не отвечают'; });
+  }
+
+  /* Убираем ?saved=1 из адреса: при обновлении страницы сообщение не повторится */
+  if (location.search) history.replaceState(null, '', '/');
+  loadNetworks(0);
+)=====";
+
+/** @brief Ползунок яркости с подписью в процентах. */
+static void write_slider(PageWriter &s, const char *title, const char *name, int value) {
+  std::string percent = std::to_string((value * 100 + 127) / 255) + "%"; // 127 - округление к ближайшему
+  s += std::string("<label class='row'><span>") + title + "</span><span id='" + name + "_p'>" + percent + "</span></label>";
+  s += std::string("<input type='range' name='") + name + "' min='0' max='255' value='" + std::to_string(value) +
+       "' oninput='showPercent(this)'>";
+}
+
+/** @brief Кнопка выбора часа и скрытое поле с его значением. */
+static void write_hour(PageWriter &s, const char *prefix, const char *name, int hour) {
+  char text[8]; // "ЧЧ:00" и завершающий ноль
+  snprintf(text, sizeof(text), "%02d:00", hour % 24);
+  s += std::string("<input type='hidden' name='") + name + "' id='" + name + "' value='" + std::to_string(hour) + "'>";
+  s += std::string("<button type='button' class='f half' onclick='pickHour(\"") + name + "\")'>" + prefix +
+       " <span id='" + name + "_t'>" + text + "</span></button>";
+}
+
+/** @brief Кнопка обслуживания: своя форма POST с подтверждением. */
+static void write_action(PageWriter &s, const char *path, const char *css, const char *title, const char *question) {
+  s += std::string("<form action='") + path + "' method='POST' onsubmit='return confirm(\"" + question + "\")'>";
+  s += std::string("<button class='b2 ") + css + "'>" + title + "</button></form>";
+}
+
+/** @brief Формирует страницу по частям: состояние, настройки, Wi-Fi, обслуживание, сведения и скрипт. */
+void write_index_page(PageWriter &s, const device_settings_t &settings, const page_state_t &state) {
+  const bool show_alert = settings.show_alert_icon != 0; // Положение переключателя тревоги
+  // Город хранится как "Название,Страна", на странице показывается только название
+  const std::string city_name = std::string(settings.city).substr(0, std::string(settings.city).find(','));
+  const char *alert_text = alerts_describe(state.alerts); // Состояние тревоги словами
+
   // --- ЗАГОЛОВОК СТРАНИЦЫ ---
   // Кодировка, значок вкладки, масштаб для телефона и стили
-  s += "<html><head><meta charset='UTF-8'>";
+  s += "<!DOCTYPE html><html lang='ru'><head><meta charset='UTF-8'><title>Часы</title>";
   s += "<link rel='icon' href='data:image/svg+xml,<svg "
        "xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text "
        "y=%22.9em%22 font-size=%2290%22>🕔</text></svg>'>";
-  s += "<meta name='viewport' content='width=device-width, initial-scale=1.0, "
-       "maximum-scale=1.0, user-scalable=no'>";
+  s += "<meta name='viewport' content='width=device-width, initial-scale=1.0'>";
   s += WEB_STYLE;
-  s += "</head><body>";
+  s += "</head><body><div class='wrap'>";
 
-  s += "<div class='container'>";
+  // --- СООБЩЕНИЕ О СОХРАНЕНИИ ---
+  if (state.saved)
+    s += "<div class='ok'>✓ Настройки сохранены</div>";
 
-  // --- БЛОК НАСТРОЙКИ WIFI ---
-  s += "<div class='card'><h2>Настройка WiFi</h2>";
-  // Кнопка для ручного обновления списка сетей
-  s += "<button type='button' id='refreshBtn' class='btn-refresh' "
-       "onclick='refreshWiFi()'>ОБНОВИТЬ СПИСОК СЕТЕЙ</button>";
-  s += "<form action='/save' method='POST'>";
-  s += "<label>Доступные сети</label>";
-  // Выбор из списка копируется в поле имени сети
-  s += "<select name='ssid_select' id='ssid_select' "
-       "onchange='document.getElementById(\"custom_ssid\").value=this.value'>";
-  s += "<option value=''>-- Выберите сеть --</option>" + networks + "</select>";
-  s += "<input type='text' name='custom_ssid' id='custom_ssid' "
-       "placeholder='Имя сети (SSID)' value='" +
-       html_escape(settings.ssid) + "'>";
-  // Поле пароля с кнопкой показа
-  s += "<div class='pass-wrapper'><input type='password' name='pass' id='pass' "
-       "placeholder='Пароль'>";
-  s += "<div id='eye_icon' class='eye-btn eye-closed' "
-       "onclick='togglePass()'></div></div>";
-  s += "<button type='submit'>СОХРАНИТЬ WIFI</button></form>";
-  // Кнопка сброса только настроек WiFi
-  s += "<button class='btn-reset' onclick='if(confirm(\"Сбросить настройки "
-       "WiFi?\")) location.href=\"/reset\"'>СБРОСИТЬ НАСТРОЙКИ "
-       "WIFI</button></div>";
+  // --- АКТИВНАЯ ТРЕВОГА ---
+  // Блок выводится всегда и скрыт, пока тревоги нет или значок выключен.
+  // data-level: 0 - нет, 1 - желтый, 2 - красный (дальше его обновляет скрипт)
+  const int level = state.alerts.state == ALERTS_OK ? (state.alerts.level == ALERT_NONE ? 0 : state.alerts.level == ALERT_RED ? 2 : 1) : 0;
+  s += std::string("<div id='alertBanner' data-level='") + std::to_string(level) + "' class='c " +
+       (level == 2 ? "red" : "yellow") + "'" + (level && show_alert ? "" : " hidden") +
+       "><b>Воздушная тревога</b><div id='alertText'>" + alert_text + "</div></div>";
 
-  // --- БЛОК НАСТРОЕК ЭКРАНА И ПОГОДЫ ---
-  s += "<div class='card'><h2>Настройки устройства</h2><form "
-       "action='/save_settings' method='POST'>";
-  // Город с подсказками из локальной базы
-  s += "<label>Город (Поиск по локальной базе)</label>";
-  s += "<input type='text' name='city' id='cityInput' list='citySuggestions' "
-       "placeholder='Напр: Київ' autocomplete='off' "
-       "oninput='searchCity(this.value)' value='" +
-       html_escape(settings.city) + "'>";
-  s += "<datalist id='citySuggestions'></datalist>";
+  // --- КРАТКОЕ СОСТОЯНИЕ ---
+  s += "<div class='c'><div class='row'><b>" + html_escape(city_name) + "</b><span class='m'>";
+  if (state.connected) {
+    const char *quality = state.rssi > -55 ? "отличный" : state.rssi > -67 ? "хороший" : state.rssi > -80 ? "средний" : "слабый";
+    s += html_escape(settings.ssid) + " · сигнал " + quality;
+  } else {
+    s += "Wi-Fi не подключен";
+  }
+  s += "</span></div>";
+  // Из даты "ДД.ММ.ГГГГ ЧЧ:ММ:СС" берутся часы и минуты. Без пробела - данных еще не было, строка скрыта
+  size_t space = state.last_update.find(' ');
+  const bool has_time = space != std::string::npos; // Погода получена хотя бы раз
+  s += std::string("<div class='m' style='margin-top:6px' id='weatherLine'") + (has_time ? "" : " hidden") +
+       ">Погода обновлена в <span id='weatherTime'>" + (has_time ? state.last_update.substr(space + 1, 5) : "") +
+       "</span></div></div>";
 
-  // Яркость (0-255) и часы ночного режима (0-23)
-  s += "<label>Яркость День (0-255)</label>";
-  s += "<input type='number' name='d_br' min='0' max='255' value='" +
-       std::to_string(settings.day_brightness) + "'>";
-  s += "<label>Яркость Ночь (0-255)</label>";
-  s += "<input type='number' name='n_br' min='0' max='255' value='" +
-       std::to_string(settings.night_brightness) + "'>";
-  s += "<label>Начало ночи (час, 0-23)</label>";
-  s += "<input type='number' name='n_st' min='0' max='23' value='" +
-       std::to_string(settings.night_start_hour) + "'>";
-  s += "<label>Конец ночи (час, 0-23)</label>";
-  s += "<input type='number' name='n_en' min='0' max='23' value='" +
-       std::to_string(settings.night_end_hour) + "'>";
+  // --- НАСТРОЙКИ ЧАСОВ ---
+  s += "<form action='/save_settings' method='POST' onsubmit='return checkForm()'>";
+  s += "<div class='c'><h3>Часы</h3><label style='margin:0'>Город</label>";
+  // Видимое поле служит для поиска, в часы уходит скрытое поле city с координатами
+  s += "<input class='f' id='cityInput' autocomplete='off' placeholder='Начните вводить название' "
+       "oninput='searchCity()' value='" + html_escape(city_name) + "'>";
+  s += "<input type='hidden' name='city' id='cityValue'><div class='list' id='cityList'></div>";
+  s += "<div class='hint' id='cityHint'>Город выбирается только из списка</div>";
+
+  // Яркость днем и ночью
+  write_slider(s, "Яркость днём", "d_br", settings.day_brightness);
+  write_slider(s, "Яркость ночью", "n_br", settings.night_brightness);
+
+  // Начало и конец ночного режима
+  s += "<label>Ночной режим</label><div class='row'>";
+  write_hour(s, "с", "n_st", settings.night_start_hour);
+  write_hour(s, "до", "n_en", settings.night_end_hour);
+  s += "</div><div class='hours' id='hours' hidden></div></div>";
 
   // --- ВОЗДУШНАЯ ТРЕВОГА ---
-  // Список вместо флажка: снятый флажок браузер в форму не передает
-  s += "<label>Значок воздушной тревоги</label><select name='al_show'>";
-  s += std::string("<option value='1'") + (settings.show_alert_icon ? " selected" : "") + ">Показывать</option>";
-  s += std::string("<option value='0'") + (settings.show_alert_icon ? "" : " selected") + ">Не показывать</option></select>";
+  s += "<div class='c'><h3>Воздушная тревога</h3><label class='row sw-row'><span>Значок на экране</span>";
+  // Снятый флажок браузер не передает, поэтому следом идет скрытое al_show=0.
+  // Часы берут первое значение: 1 при включенном флажке, иначе 0
+  s += std::string("<input type='checkbox' name='al_show' value='1' onchange='toggleAlert(this.checked)'") +
+       (show_alert ? " checked" : "") + "><span class='sw'></span></label><input type='hidden' name='al_show' value='0'>";
   // Сам токен на страницу не передается, пустое поле оставляет прежний
-  s += "<label>Токен alerts.in.ua (пустое поле - без изменений)</label>";
-  s += "<input type='password' name='al_token' maxlength='128' autocomplete='new-password' placeholder='" +
-       (token_hint.empty() ? std::string("Не задан") : html_escape(token_hint)) + "'>";
+  s += std::string("<div id='tokenBlock'") + (show_alert ? "" : " hidden") + "><label>Токен alerts.in.ua</label>";
+  s += "<input class='f' type='password' name='al_token' maxlength='128' autocomplete='new-password' placeholder='" +
+       (state.token_hint.empty() ? std::string("Не задан") : html_escape(state.token_hint) + " (пусто = не менять)") + "'>";
+  s += "</div></div><button class='btn'>СОХРАНИТЬ</button></form>";
 
-  s += "<button type='submit' class='btn-save'>ОБНОВИТЬ "
-       "НАСТРОЙКИ</button></form>";
-  s += "</div>";
+  // --- WI-FI ---
+  // В режиме настройки раздел открыт сразу: ради него страницу и открыли
+  s += std::string("<details class='c'") + (state.setup_mode ? " open" : "") + "><summary>Wi-Fi";
+  if (state.connected)
+    s += ": " + html_escape(settings.ssid);
+  s += "</summary><div class='row' style='margin-top:12px'><span class='m' id='netInfo'></span>"
+       "<button type='button' class='a' onclick='refreshNetworks()'>⟳ Обновить</button></div>";
+  s += "<div class='list' id='netList'></div>";
+  s += "<form action='/save' method='POST'><label>Имя сети (выберите выше или введите)</label>";
+  s += "<input class='f' name='custom_ssid' id='ssid' maxlength='32' required placeholder='Имя сети (SSID)' value='" +
+       html_escape(settings.ssid) + "'>";
+  s += "<label>Пароль</label><div class='row'><input class='f' type='password' name='pass' id='pass' maxlength='63' "
+       "placeholder='Пароль'><button type='button' class='a' id='eye' onclick='togglePass()'>показать</button></div>";
+  s += "<button class='btn blue'>ПОДКЛЮЧИТЬ</button>";
+  s += "<div class='hint'>Часы перезагрузятся и подключатся к выбранной сети</div></form></details>";
 
-  // --- КОД ПОГОДЫ ---
-  // Просто отображаем код иконки из переменной wmo_code и время последнего запроса
-  s += "<div style='text-align:center; color:#888; margin-bottom:10px; font-size:14px;'>";
-  s += "Код погоды (WMO): " + std::to_string(wmo_code) + "<br>";
-  s += "Обновлено: " + last_update + "<br>";
-  s += std::string("Воздушная тревога: ") + alert_text + "</div>";
+  // --- ОБСЛУЖИВАНИЕ ---
+  s += "<details class='c'><summary>Обслуживание</summary>";
+  write_action(s, "/reboot", "orange", "ПЕРЕЗАГРУЗИТЬ ЧАСЫ", "Перезагрузить часы?");
+  write_action(s, "/reset", "danger", "Сбросить Wi-Fi", "Сбросить настройки Wi-Fi?");
+  write_action(s, "/full_reset", "danger full", "Полный сброс (заводские настройки)",
+               "ВНИМАНИЕ! Это удалит ВСЕ настройки (Wi-Fi, город, яркость, токен). Продолжить?");
+  s += "</details>";
 
-  // --- КНОПКА ПЕРЕЗАГРУЗКИ В САМОМ НИЗУ ---
-  s += "<button class='btn-reboot' onclick='if(confirm(\"Перезагрузить "
-       "устройство?\")) location.href=\"/reboot\"'>ПЕРЕЗАГРУЗИТЬ "
-       "УСТРОЙСТВО</button>";
-
-  // --- КНОПКА ПОЛНОГО СБРОСА (ЗАВОДСКИЕ НАСТРОЙКИ) ---
-  s +=
-      "<a href='/full_reset' class='reset-link' style='text-align:center; "
-      "border: 1px solid #ff4444; padding: 10px; border-radius: 8px;' "
-      "onclick='return confirm(\"ВНИМАНИЕ! Это удалит ВСЕ настройки (WiFi, "
-      "город, яркость). Продолжить?\")'>ПОЛНЫЙ СБРОС (ЗАВОДСКИЕ НАСТРОЙКИ)</a>";
-
-  s += "</div>";
-  s += "<div class='version-info'>Версия прошивки: " BUILD_VERSION "</div>";
+  // --- СЛУЖЕБНАЯ ИНФОРМАЦИЯ (нужна для отладки) ---
+  s += "<div class='c'><h3>Служебная информация</h3><div class='m' style='line-height:1.8'>";
+  s += "Код погоды (WMO): <span id='wmo'>" + std::to_string(state.wmo_code) + "</span><br>";
+  s += "Обновлено: <span id='updated'>" + state.last_update + "</span><br>";
+  s += std::string("Воздушная тревога: <span id='alertLine'>") + alert_text + "</span><br>";
+  s += "Версия прошивки: " BUILD_VERSION "</div></div></div>";
 
   // --- JAVASCRIPT ---
   s += "<script>";
-  /* Загрузка локальной базы городов, переданной с ESP */
-  s += "const localCities = [";
+  s += std::string("const connected = ") + (state.connected ? "true" : "false") + ";";
+  // Локальная база городов, переданная с ESP
+  s += "const cities = [";
   for (int i = 0; i < CITIES_COUNT; i++) {
     s += i > 0 ? "," : "";
     s += getCityJson(i);
   }
   s += "];";
-
-  /**
-   * Функция ручного обновления WiFi.
-   * Инициирует сканирование и опрашивает сервер до готовности списка.
-   */
-  s += "function refreshWiFi() {";
-  s += "  var btn = document.getElementById('refreshBtn');";
-  s += "  btn.disabled = true; btn.innerText = 'ПОИСК СЕТЕЙ...';";
-  s += "  fetch('/scan_trigger').then(function() {";
-  s += "    var checkStatus = setInterval(function() {";
-  s += "      fetch('/scan_status').then(function(r) { return r.text(); "
-       "}).then(function(status) {";
-  s += "        if (parseInt(status) >= 0) {";
-  s += "          clearInterval(checkStatus);";
-  s += "          location.reload();";
-  s += "        }";
-  s += "      });";
-  s += "    }, 1500);";
-  s += "  });";
-  s += "}";
-
-  /** Показывает или скрывает пароль Wi-Fi и меняет значок глаза. */
-  s += "function togglePass(){";
-  s += "  var x=document.getElementById('pass'); var "
-       "icon=document.getElementById('eye_icon');";
-  s += "  if(x.type==='password'){ x.type='text'; "
-       "icon.classList.remove('eye-closed'); icon.classList.add('eye-open'); }";
-  s += "  else { x.type='password'; icon.classList.remove('eye-open'); "
-       "icon.classList.add('eye-closed'); }";
-  s += "}";
-
-  /** * @section CITY_AUTOCOMPLETE_LOCAL
-   * Исправленная логика поиска: проверяет совпадения по всем языкам (RU, UA,
-   * EN) одновременно.
-   */
-  s += "function searchCity(query) {";
-  s += "  const list = document.getElementById('citySuggestions');";
-  s += "  list.innerHTML = '';";
-  s += "  if (query.length < 2) return;";
-  s += "  const q = query.toLowerCase();";
-
-  s += "  localCities.forEach(item => {";
-  /* Проверка вхождения строки во все языковые поля */
-  s += "    const matchRu = item.ru.toLowerCase().includes(q);";
-  s += "    const matchUa = item.ua.toLowerCase().includes(q);";
-  s += "    const matchEn = item.en.toLowerCase().includes(q);";
-
-  s += "    if (matchRu || matchUa || matchEn) {";
-  s += "      const option = document.createElement('option');";
-
-  /* Выбор отображаемого имени: если введена латиница - берем EN, если кириллица
-   * - приоритет UA/RU */
-  s += "      let displayName = '';";
-  s += "      if (/[a-z]/i.test(q)) { displayName = item.en; }";
-  s += "      else if (matchUa) { displayName = item.ua; }";
-  s += "      else { displayName = item.ru; }";
-
-  /* Сохранение значения в формате 'Имя,Страна,Lat,Lon' и отображение в списке
-   */
-  s += "      option.value = displayName + ',' + item.c + ',' + item.lat + ',' "
-       "+ item.lon;";
-  s += "      option.textContent = displayName + ' (' + item.c + ')';";
-  s += "      list.appendChild(option);";
-  s += "    }";
-  s += "  });";
-  s += "}";
-
+  s += WEB_SCRIPT;
   s += "</script></body></html>";
 }

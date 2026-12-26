@@ -5,13 +5,14 @@
 #ifndef WEB_PAGES_H
 #define WEB_PAGES_H
 
+#include "alerts.h"           // Состояние воздушной тревоги
 #include "esp_http_server.h"  // Отправка ответа браузеру
 #include "settings_manager.h" // Настройки, показываемые на странице
 #include <string>             // Строки C++
 
 /**
  * @brief Отправляет страницу браузеру частями.
- * Вся страница (около 16 КБ) в оперативной памяти не собирается.
+ * Вся страница (около 25 КБ) в оперативной памяти не собирается.
  */
 class PageWriter {
 public:
@@ -39,18 +40,24 @@ private:
   esp_err_t result = ESP_OK; // Первая ошибка отправки
 };
 
+/** @brief Сведения о состоянии часов для главной страницы (все, что не входит в настройки). */
+struct page_state_t {
+  int wmo_code;            // Код погоды (WMO) или -1, если данных еще нет
+  std::string last_update; // Время последнего обновления погоды
+  alerts_info_t alerts;    // Состояние воздушной тревоги
+  std::string token_hint;  // Начало токена alerts.in.ua со звездочками или пустая строка
+  bool connected;          // Часы подключены к домашней сети
+  int rssi;                // Уровень сигнала этой сети, dBm
+  bool setup_mode;         // Режим настройки (точка доступа): раздел Wi-Fi раскрыт
+  bool saved;              // Настройки только что сохранены: показать сообщение
+};
+
 /**
  * @brief Формирует главную страницу и отправляет ее по частям.
  * @param s Получатель HTML-кода.
  * @param settings Копия настроек.
- * @param networks Список сетей в виде тегов <option>.
- * @param wmo_code Код погоды (WMO) или -1, если данных еще нет.
- * @param last_update Время последнего обновления погоды.
- * @param alert_text Состояние воздушной тревоги.
- * @param token_hint Начало токена alerts.in.ua со звездочками или пустая строка.
+ * @param state Текущее состояние часов.
  */
-void write_index_page(PageWriter &s, const device_settings_t &settings, const std::string &networks,
-                      int wmo_code, const std::string &last_update, const char *alert_text,
-                      const std::string &token_hint);
+void write_index_page(PageWriter &s, const device_settings_t &settings, const page_state_t &state);
 
 #endif // WEB_PAGES_H

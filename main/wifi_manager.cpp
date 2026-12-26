@@ -11,7 +11,8 @@
 #include "freertos/FreeRTOS.h" // Ядро FreeRTOS
 #include "freertos/semphr.h"   // Мьютексы
 #include "secrets.h"           // Сетевое имя устройства
-#include "web_utils.h"         // Экранирование имен сетей для HTML
+#include "web_utils.h"         // Экранирование имен сетей для JSON
+#include <algorithm>           // std::find_if, std::sort
 #include <atomic>              // Обмен флагами между задачами
 #include <string.h>            // strlcpy
 #include <vector>              // Список найденных сетей
@@ -235,26 +236,51 @@ void wifi_scan_start() {
 /** @brief Возвращает состояние поиска или число сетей. */
 int wifi_scan_status() { return s_scan_state; }
 
-/** @brief Собирает список сетей для страницы настройки. */
-std::string wifi_get_network_options() {
+/** @brief Собирает список сетей для веб-страницы в JSON. */
+std::string wifi_get_networks_json() {
   int state = s_scan_state; // Копия: состояние может измениться во время работы
-  // Готового списка нет: вместо него выводится пояснение
   if (state == WIFI_SCAN_IDLE) {
-    wifi_scan_start();
-    return "<option>Сканирование начато...</option>";
+    wifi_scan_start(); // Поиска еще не было или он не запустился: начинаем
+    state = s_scan_state;
   }
-  if (state == WIFI_SCAN_RUNNING)
-    return "<option>Поиск сетей (подождите)...</option>";
-  if (state == 0)
-    return "<option value=''>Сети не найдены</option>";
 
-  std::string list; // Готовые теги <option>
-  xSemaphoreTake(s_networks_mutex, portMAX_DELAY);
-  for (const wifi_ap_record_t &network : s_networks) {
-    // Имя сети задает посторонний роутер, поэтому оно экранируется
-    std::string name = html_escape((const char *)network.ssid);
-    list += "<option value='" + name + "'>" + name + " (" + std::to_string(network.rssi) + " dBm)</option>";
+  std::string json = "{\"status\":" + std::to_string(state) + ",\"list\":["; // Начало ответа
+  if (state > 0) {
+    std::vector<wifi_ap_record_t> unique; // По одной записи на каждое имя сети
+    xSemaphoreTake(s_networks_mutex, portMAX_DELAY);
+    for (const wifi_ap_record_t &network : s_networks) {
+      const char *name = (const char *)network.ssid; // Имя сети
+      if (name[0] == '\0')
+        continue; // Скрытая сеть без имени: выбирать нечего
+      // Ищем уже добавленную сеть с таким же именем
+      auto same = std::find_if(unique.begin(), unique.end(), [name](const wifi_ap_record_t &other) {
+        return strcmp((const char *)other.ssid, name) == 0;
+      });
+      if (same == unique.end())
+        unique.push_back(network); // Новое имя
+      else if (network.rssi > same->rssi)
+        *same = network; // Та же сеть с более сильным сигналом
+    }
+    xSemaphoreGive(s_networks_mutex);
+
+    // Сильные сети первыми
+    std::sort(unique.begin(), unique.end(),
+              [](const wifi_ap_record_t &a, const wifi_ap_record_t &b) { return a.rssi > b.rssi; });
+
+    const char *separator = ""; // Перед первым элементом запятая не нужна
+    for (const wifi_ap_record_t &network : unique) {
+      // Имя сети задает посторонний роутер, поэтому оно экранируется
+      json += separator;
+      json += "{\"s\":\"" + json_escape((const char *)network.ssid) + "\",\"r\":" + std::to_string(network.rssi) +
+              ",\"l\":" + (network.authmode == WIFI_AUTH_OPEN ? "0" : "1") + "}";
+      separator = ",";
+    }
   }
-  xSemaphoreGive(s_networks_mutex);
-  return list;
+  return json + "]}";
+}
+
+/** @brief Возвращает уровень сигнала подключенной сети. */
+int wifi_get_rssi() {
+  wifi_ap_record_t info; // Сведения о точке доступа, к которой подключены часы
+  return s_connected && esp_wifi_sta_get_ap_info(&info) == ESP_OK ? info.rssi : 0;
 }

@@ -124,10 +124,10 @@ lv_img_set_zoom(ui_uiLabelWeather,230);
 
 ui_WiFiStatus = lv_obj_create(ui_Screen1);
 lv_obj_remove_style_all(ui_WiFiStatus);
-lv_obj_set_width( ui_WiFiStatus, 8);
-lv_obj_set_height( ui_WiFiStatus, 8);
-lv_obj_set_x( ui_WiFiStatus, 152 );
-lv_obj_set_y( ui_WiFiStatus, -115 );
+lv_obj_set_width( ui_WiFiStatus, 14);
+lv_obj_set_height( ui_WiFiStatus, 11);
+lv_obj_set_x( ui_WiFiStatus, 151 );
+lv_obj_set_y( ui_WiFiStatus, -113 );
 lv_obj_set_align( ui_WiFiStatus, LV_ALIGN_CENTER );
 lv_obj_clear_flag( ui_WiFiStatus, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE );    /// Flags
 lv_obj_set_style_bg_color(ui_WiFiStatus, lv_color_hex(0x333333), LV_PART_MAIN | LV_STATE_DEFAULT );
@@ -137,7 +137,7 @@ ui_AlertIcon = lv_img_create(ui_Screen1);
 lv_img_set_src(ui_AlertIcon, &ui_img_alert_drone_32_png);
 lv_obj_set_width( ui_AlertIcon, LV_SIZE_CONTENT);  /// 32
 lv_obj_set_height( ui_AlertIcon, LV_SIZE_CONTENT);   /// 32
-lv_obj_set_x( ui_AlertIcon, 134 );
+lv_obj_set_x( ui_AlertIcon, 128 );
 lv_obj_set_y( ui_AlertIcon, 15 );
 lv_obj_set_align( ui_AlertIcon, LV_ALIGN_CENTER );
 lv_obj_add_flag( ui_AlertIcon, LV_OBJ_FLAG_ADV_HITTEST );   /// Flags

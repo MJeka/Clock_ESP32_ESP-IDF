@@ -3,6 +3,7 @@
  * @brief Содержимое основного экрана: время, дата, погода, индикатор сети, яркость.
  */
 #include "clock_ui.h"
+#include <string.h>           // Длина строки даты
 #include "alert_icons.h"      // Значки тревоги
 #include "alerts.h"           // Воздушные тревоги
 #include "display.h"          // Яркость и защита LVGL
@@ -13,6 +14,7 @@
 #include "settings_manager.h" // Координаты и режимы яркости
 #include "ui.h"               // Виджеты SquareLine Studio
 #include "ui_weather.h"       // Иконки погоды
+#include "wifi_icons.h"       // Значок сети
 #include "wifi_manager.h"     // Состояние Wi-Fi
 
 static const char *TAG = "CLOCK"; // Метка сообщений в Serial
@@ -25,6 +27,30 @@ static ProviderOM s_provider;             // Провайдер погоды
 static bool s_has_weather = false;        // Получены ли данные хотя бы один раз
 static weather_data s_weather = {};       // Последние достоверные данные
 static std::string s_weather_time = "---"; // Время последнего успешного обновления
+
+/**
+ * @brief Ставит значок тревоги посередине между последней цифрой даты и правым краем экрана.
+ * @param date Текст даты, уже выведенный на экран.
+ */
+static void place_alert_icon(const char *date) {
+  lv_obj_update_layout(ui_uiLabelDate1); // Пересчет ширины надписи после смены текста
+
+  // Пустое место внутри надписи справа от последней цифры зависит от самой цифры
+  const lv_font_t *font = lv_obj_get_style_text_font(ui_uiLabelDate1, LV_PART_MAIN); // Шрифт даты
+  lv_font_glyph_dsc_t glyph; // Размеры последней цифры
+  lv_font_get_glyph_dsc(font, &glyph, date[strlen(date) - 1], 0); // 0 - следующего символа нет
+  // Пустое поле = ширина знакоместа - отступ слева - ширина самого рисунка цифры
+  lv_coord_t margin = glyph.adv_w - glyph.ofs_x - glyph.box_w;
+
+  lv_coord_t date_end = lv_obj_get_x2(ui_uiLabelDate1) - margin; // Правый край последней цифры, пикс.
+  lv_coord_t screen_width = lv_obj_get_width(ui_Screen1);        // Ширина экрана, пикс.
+  lv_coord_t icon_width = alert_icon_drone.header.w;             // Ширина значка, пикс.
+
+  // Свободное место справа от даты минус значок делится пополам: отступы слева и справа равны.
+  // Отсчет от левого края, высота значка не меняется
+  lv_obj_set_align(ui_AlertIcon, LV_ALIGN_LEFT_MID);
+  lv_obj_set_x(ui_AlertIcon, date_end + (screen_width - date_end - icon_width) / 2);
+}
 
 /** @brief Переводит системное время в местное и проверяет его достоверность. */
 bool get_local_time(struct tm *timeinfo) {
@@ -140,6 +166,7 @@ void update_ui_elements(bool force) {
   if (now.tm_mday != last_drawn_day) {
     strftime(text, sizeof(text), "%d.%m.%Y", &now);
     lv_label_set_text(ui_uiLabelDate1, text);
+    place_alert_icon(text); // Ширина даты меняется, значок переставляется вместе с ней
     lv_label_set_text(ui_uiLabelDay1, days_ru[now.tm_wday]);
     last_drawn_day = now.tm_mday;
     // Перерисовка всего экрана нужна только при смене даты
@@ -177,8 +204,10 @@ void check_brightness() {
   }
 }
 
-/** @brief Меняет цвет индикатора, если изменилось состояние сети. */
+/** @brief Меняет значок и его цвет, если изменилось состояние сети. */
 void update_wifi_indicator() {
+  static lv_obj_t *signal = nullptr; // Значок Wi-Fi
+  static lv_obj_t *slash = nullptr;  // Красная черта "нет подключения"
   static int last_state = -1; // Прошлое состояние (-1 - еще не определено)
 
   // 0 - нет Wi-Fi, 1 - Wi-Fi без интернета, 2 - Wi-Fi и интернет
@@ -187,11 +216,37 @@ void update_wifi_indicator() {
     return; // Состояние прежнее
   last_state = state;
 
-  static const uint32_t colors[] = {0xFF0000, 0xFFA500, 0x02C112}; // Красный, желто-оранжевый, зеленый
+  static const uint32_t colors[] = {0xB4B4B4, 0xFFA500, 0xFFFFFF}; // Светло-серый, желто-оранжевый, белый
   // Названия состояний для Serial, порядок тот же
   static const char *const names[] = {"no WiFi", "WiFi without internet", "WiFi and internet OK"};
   AppLock lock;
-  lv_obj_set_style_bg_color(ui_WiFiStatus, lv_color_hex(colors[state]), LV_PART_MAIN | LV_STATE_DEFAULT);
+
+  // Квадрат из SquareLine Studio становится прозрачной рамкой для значка: создается один раз
+  if (signal == nullptr) {
+    lv_obj_set_style_bg_opa(ui_WiFiStatus, LV_OPA_TRANSP, LV_PART_MAIN); // Фон квадрата не виден
+    // Размер рамки равен размеру значка: 14x11 пикс.
+    lv_obj_set_size(ui_WiFiStatus, wifi_icon_signal.header.w, wifi_icon_signal.header.h);
+    // Смещение от центра экрана 320x240, отступ 2 пикс. сверху и справа:
+    // x = 320 / 2 - 2 - 14 / 2 = 151, y = -(240 / 2 - 2 - 11 / 2) = -113 (11 / 2 = 5, деление целое)
+    lv_obj_set_pos(ui_WiFiStatus, 151, -113);
+    // Два слоя внутри рамки: значок и поверх него черта
+    signal = lv_img_create(ui_WiFiStatus);
+    slash = lv_img_create(ui_WiFiStatus);
+    lv_img_set_src(slash, &wifi_icon_slash);
+    lv_obj_set_style_img_recolor(slash, lv_color_hex(0xFF2828), LV_PART_MAIN); // Красный
+    // Значки хранят только прозрачность, поэтому заданный цвет накладывается полностью
+    lv_obj_set_style_img_recolor_opa(slash, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_img_recolor_opa(signal, LV_OPA_COVER, LV_PART_MAIN);
+  }
+
+  // Без подключения значок перечеркнут
+  lv_img_set_src(signal, state == 0 ? &wifi_icon_cut : &wifi_icon_signal);
+  lv_obj_set_style_img_recolor(signal, lv_color_hex(colors[state]), LV_PART_MAIN);
+  // Черта видна только без подключения (state 0)
+  if (state == 0)
+    lv_obj_clear_flag(slash, LV_OBJ_FLAG_HIDDEN);
+  else
+    lv_obj_add_flag(slash, LV_OBJ_FLAG_HIDDEN);
   ESP_LOGI(TAG, "Network status: %s", names[state]);
 }
 

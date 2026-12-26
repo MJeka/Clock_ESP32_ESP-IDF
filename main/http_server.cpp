@@ -17,7 +17,7 @@
 #include "web_pages.h"         // Главная страница
 #include "web_utils.h"         // Разбор форм
 #include "wifi_manager.h"      // Поиск сетей
-#include <string.h>            // strlcpy
+#include <string.h>            // strlcpy, strstr
 
 static const char *TAG = "HTTP";          // Метка сообщений в Serial
 static const size_t MAX_FORM_SIZE = 4096; // Предел тела формы: 4 КБ
@@ -65,10 +65,20 @@ static esp_err_t handle_root(httpd_req_t *req) {
     current = settings;
   }
   std::string token = alerts_get_token(); // На страницу попадет только начало токена
-  httpd_resp_set_type(req, "text/html");
+
+  page_state_t state; // Состояние часов на момент запроса
+  state.wmo_code = get_weather_code();
+  state.last_update = get_weather_update_time();
+  state.alerts = alerts_get();
+  state.token_hint = token.empty() ? "" : mask_token(token);
+  state.connected = wifi_is_connected();
+  state.rssi = wifi_get_rssi();
+  state.setup_mode = app_is_config_mode();
+  state.saved = strstr(req->uri, "saved=1") != nullptr; // Адрес после сохранения: /?saved=1
+
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
   PageWriter page(req);
-  write_index_page(page, current, wifi_get_network_options(), get_weather_code(), get_weather_update_time(),
-                   alerts_describe(alerts_get()), token.empty() ? "" : mask_token(token));
+  write_index_page(page, current, state);
   return page.finish();
 }
 
@@ -79,13 +89,30 @@ static esp_err_t handle_scan_trigger(httpd_req_t *req) {
   return httpd_resp_sendstr(req, "OK");
 }
 
-/** @brief Состояние поиска: -1 выполняется, -2 не запущен, >=0 число сетей (GET /scan_status). */
-static esp_err_t handle_scan_status(httpd_req_t *req) {
-  int status = wifi_scan_status(); // Состояние на текущий момент
-  if (status == WIFI_SCAN_IDLE)
-    wifi_scan_start(); // Прошлый запуск не удался: страница ждет результата, повторяем
-  httpd_resp_set_type(req, "text/plain");
-  return httpd_resp_sendstr(req, std::to_string(status).c_str());
+/** @brief Состояние поиска и список сетей в JSON (GET /networks). */
+static esp_err_t handle_networks(httpd_req_t *req) {
+  std::string json = wifi_get_networks_json(); // Готовый ответ
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store"); // Браузер не должен брать старый список
+  return httpd_resp_send(req, json.c_str(), json.size());
+}
+
+/**
+ * @brief Тревога и погода в JSON для автообновления страницы (GET /status).
+ * level: 0 - тревоги нет или нет данных, 1 - желтый уровень, 2 - красный.
+ */
+static esp_err_t handle_status(httpd_req_t *req) {
+  alerts_info_t alerts = alerts_get(); // Состояние тревоги на момент запроса
+  int level = 0;                       // Уровень для цвета и видимости красного блока
+  if (alerts.state == ALERTS_OK && alerts.level != ALERT_NONE)
+    level = alerts.level == ALERT_RED ? 2 : 1;
+
+  std::string json = "{\"level\":" + std::to_string(level) + ",\"alert\":\"" + json_escape(alerts_describe(alerts)) +
+                     "\",\"wmo\":" + std::to_string(get_weather_code()) + ",\"updated\":\"" +
+                     json_escape(get_weather_update_time()) + "\"}";
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store"); // Браузер не должен брать старые значения
+  return httpd_resp_send(req, json.c_str(), json.size());
 }
 
 /** @brief Сохраняет имя и пароль Wi-Fi и перезагружает устройство (POST /save). */
@@ -94,10 +121,8 @@ static esp_err_t handle_save_wifi(httpd_req_t *req) {
   if (!read_form(req, body))
     return ESP_FAIL;
 
-  // Имя, введенное вручную, важнее выбранного в списке
+  // Выбор из списка на странице подставляется в это же поле
   form_get(body, "custom_ssid", ssid);
-  if (ssid.empty())
-    form_get(body, "ssid_select", ssid);
   form_get(body, "pass", password);
 
   // Пределы стандарта: имя 1-32 байта, пароль до 63 символов
@@ -146,18 +171,17 @@ static esp_err_t handle_save_settings(httpd_req_t *req) {
     if (!token.empty()) // Введен новый токен
       strlcpy(settings.alerts_token, token.c_str(), sizeof(settings.alerts_token));
 
-    // Город: из списка приходит с координатами, введенный вручную - без них
-    if (!city.empty()) {
-      city_input_t place = parse_city(city); // Название и координаты
+    // Город принимается только из списка, вместе с координатами: иначе название
+    // не совпадало бы с местом, для которого запрашивается погода.
+    // Пустое поле - город на странице не меняли
+    city_input_t place = parse_city(city); // Название и координаты
+    if (place.has_coordinates) {
       // Название не длиннее поля настроек
       std::string name = utf8_truncate(place.name, sizeof(settings.city) - 1);
-      location_changed = name != settings.city;
+      location_changed = name != settings.city || place.lat != settings.lat || place.lon != settings.lon;
       strlcpy(settings.city, name.c_str(), sizeof(settings.city));
-      if (place.has_coordinates) {
-        location_changed |= place.lat != settings.lat || place.lon != settings.lon;
-        settings.lat = place.lat;
-        settings.lon = place.lon;
-      }
+      settings.lat = place.lat;
+      settings.lon = place.lon;
     }
     saved = settings_save_device();
     check_brightness(); // Новая яркость применяется сразу
@@ -170,22 +194,22 @@ static esp_err_t handle_save_settings(httpd_req_t *req) {
   ESP_LOGI(TAG, "Device settings saved, location changed: %s", location_changed ? "yes" : "no");
   if (location_changed)
     app_request_weather_update(); // Страница откроется уже с новой погодой
-  return redirect(req, "303 See Other", "/");
+  return redirect(req, "303 See Other", "/?saved=1"); // Страница покажет "сохранено"
 }
 
-/** @brief Удаляет настройки Wi-Fi (GET /reset). */
+/** @brief Удаляет настройки Wi-Fi (POST /reset). */
 static esp_err_t handle_reset(httpd_req_t *req) {
   settings_clear_wifi();
   return respond_and_restart(req, "Reset WiFi OK");
 }
 
-/** @brief Удаляет все настройки (GET /full_reset). */
+/** @brief Удаляет все настройки (POST /full_reset). */
 static esp_err_t handle_full_reset(httpd_req_t *req) {
   settings_clear_all();
   return respond_and_restart(req, "Full Reset OK");
 }
 
-/** @brief Перезагружает устройство (GET /reboot). */
+/** @brief Перезагружает устройство (POST /reboot). */
 static esp_err_t handle_reboot(httpd_req_t *req) { return respond_and_restart(req, "Rebooting..."); }
 
 /** @brief Неизвестный адрес: перенаправление на страницу настройки (Captive Portal). */
@@ -199,16 +223,18 @@ void http_server_start() {
   if (server != nullptr)
     return; // Сервер уже работает
 
-  // Адреса страниц: путь, метод, обработчик, дополнительные данные (не нужны)
+  // Адреса страниц: путь, метод, обработчик, дополнительные данные (не нужны).
+  // Сброс и перезагрузка - только POST: простое открытие адреса их не запускает
   static const httpd_uri_t routes[] = {
       {"/", HTTP_GET, handle_root, nullptr},
       {"/scan_trigger", HTTP_GET, handle_scan_trigger, nullptr},
-      {"/scan_status", HTTP_GET, handle_scan_status, nullptr},
+      {"/networks", HTTP_GET, handle_networks, nullptr},
+      {"/status", HTTP_GET, handle_status, nullptr},
       {"/save", HTTP_POST, handle_save_wifi, nullptr},
       {"/save_settings", HTTP_POST, handle_save_settings, nullptr},
-      {"/reset", HTTP_GET, handle_reset, nullptr},
-      {"/full_reset", HTTP_GET, handle_full_reset, nullptr},
-      {"/reboot", HTTP_GET, handle_reboot, nullptr},
+      {"/reset", HTTP_POST, handle_reset, nullptr},
+      {"/full_reset", HTTP_POST, handle_full_reset, nullptr},
+      {"/reboot", HTTP_POST, handle_reboot, nullptr},
       {"/ota", HTTP_POST, ota_post_handler, nullptr},
   };
 

@@ -44,6 +44,9 @@ city_input_t parse_city(const std::string &text);
 /** @brief Заменяет служебные символы HTML, чтобы имя сети не нарушило разметку. */
 std::string html_escape(const std::string &text);
 
+/** @brief Экранирует текст для вставки внутрь строки JSON (кавычки, обратная черта, управляющие символы). */
+std::string json_escape(const std::string &text);
+
 /**
  * @brief Проверяет токен. Посторонние символы могли бы нарушить заголовок запроса.
  * @param token Введенный токен.

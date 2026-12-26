@@ -101,6 +101,26 @@ std::string html_escape(const std::string &text) {
   return result;
 }
 
+/** @brief Экранирует служебные символы строки JSON. */
+std::string json_escape(const std::string &text) {
+  static const char HEX[] = "0123456789abcdef"; // Цифры для записи \u00XX
+  std::string result;                           // Безопасный для JSON текст
+  for (char c : text) {
+    unsigned char byte = (unsigned char)c; // Код символа без знака
+    if (c == '"' || c == '\\') {
+      result += '\\'; // Кавычке и обратной черте нужна черта впереди
+      result += c;
+    } else if (byte < 0x20) {
+      result += "\\u00"; // Управляющие символы передаются кодом
+      result += HEX[byte >> 4];
+      result += HEX[byte & 0x0F];
+    } else {
+      result += c; // Остальное, включая байты UTF-8, без изменений
+    }
+  }
+  return result;
+}
+
 /** @brief Укорачивает строку, не разрезая символ UTF-8. */
 std::string utf8_truncate(const std::string &text, size_t limit) {
   if (text.size() <= limit)

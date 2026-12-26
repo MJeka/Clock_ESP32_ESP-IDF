@@ -13,6 +13,7 @@ idf_component_register(
         "alerts.cpp"          # Опрос сервиса воздушных тревог
         "alerts_parser.cpp"   # Разбор ответов сервиса тревог
         "alert_icons.c"       # Значки тревоги
+        "wifi_icons.c"        # Значок сети
         "wifi_manager.cpp"    # Подключение к Wi-Fi, точка доступа, поиск сетей
         "dns_server.cpp"      # DNS для автоматического открытия страницы настройки
         "internet_check.cpp"  # Фоновая проверка доступности интернета
