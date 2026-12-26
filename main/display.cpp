@@ -52,6 +52,8 @@ static esp_lcd_panel_handle_t s_panel = nullptr; // Дескриптор пан�
 static lv_disp_draw_buf_t s_draw_buf;            // Описание буфера LVGL
 static lv_disp_drv_t s_disp_drv;                 // Драйвер дисплея LVGL
 static lv_obj_t *s_status_label = nullptr;       // Текст служебного слоя
+static lv_font_t s_status_font;                   // Roboto 20 из SquareLine с запасным шрифтом
+LV_FONT_DECLARE(font_extra20);                    // Буквы, которых нет в Roboto 20 (font_extra20.c)
 static SemaphoreHandle_t s_mutex = nullptr;      // Защита LVGL и общих данных
 
 /** @brief Ждет освобождения общих данных и захватывает доступ. */
@@ -241,7 +243,10 @@ void show_status_layer() {
   if (s_status_label == nullptr) {
     s_status_label = lv_label_create(top_layer);
     lv_obj_set_style_text_color(s_status_label, lv_color_hex(0xFFFFFF), 0); // Белый текст
-    lv_obj_set_style_text_font(s_status_label, &ui_font_roboto20, 0);
+    // Копия шрифта в RAM: ей можно назначить запасной, не меняя файлы SquareLine
+    s_status_font = ui_font_roboto20;
+    s_status_font.fallback = &font_extra20;
+    lv_obj_set_style_text_font(s_status_label, &s_status_font, 0);
     lv_obj_set_style_text_align(s_status_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(s_status_label, LV_ALIGN_CENTER, 0, 0);
   }
@@ -273,7 +278,7 @@ void update_screen_status(const char *text) {
 
 /** @brief Форматирует сообщение и выводит его на служебном слое. */
 void update_screen_statusf(const char *format, ...) {
-  char message[192]; // Самое длинное сообщение: SSID 32 символа, версия и IP
+  char message[256]; // Кириллица занимает по 2 байта: хватает на самое длинное сообщение
   va_list args; // Переменные аргументы, как у printf
   va_start(args, format);
   vsnprintf(message, sizeof(message), format, args);

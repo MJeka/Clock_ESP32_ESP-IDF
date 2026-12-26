@@ -74,7 +74,10 @@ void web_auth_mark_flash() {
   }
 }
 
-/** @brief Создает новый ключ входа: прежние cookie перестают действовать. */
+/**
+ * @brief Создает ключ входа. Вызывается при первом входе: к этому времени Wi-Fi
+ * работает, и аппаратный генератор выдает действительно случайные числа.
+ */
 static void new_token() {
   uint8_t random[TOKEN_LENGTH / 2]; // Случайные байты от аппаратного генератора
   esp_fill_random(random, sizeof(random));
@@ -121,7 +124,7 @@ void web_auth_init() {
   if (nvs_get_str(nvs, KEY_PASSWORD, s_password, &size) != ESP_OK)
     s_password[0] = '\0'; // Пароль не задан
   nvs_close(nvs);
-  new_token(); // После перезагрузки нужно войти заново
+  s_token[0] = '\0'; // После перезагрузки нужно войти заново
 }
 
 bool web_auth_is_enabled() { return s_password[0] != '\0'; }
@@ -151,7 +154,7 @@ bool web_auth_set_password(const std::string &password) {
     return false;
   }
   strlcpy(s_password, password.c_str(), sizeof(s_password));
-  new_token(); // Вошедшие со старым паролем входят заново
+  s_token[0] = '\0'; // Вошедшие со старым паролем входят заново
   return true;
 }
 
@@ -168,6 +171,8 @@ bool web_auth_is_allowed(httpd_req_t *req) {
 bool web_auth_login(httpd_req_t *req, const std::string &password) {
   if (!web_auth_is_enabled() || !is_same(password.c_str(), s_password))
     return false;
+  if (s_token[0] == '\0')
+    new_token();
   // Строка статическая: сервер читает ее позже, при отправке ответа
   static char cookie[96];
   // HttpOnly: скрипты cookie не видят. SameSite=Strict: с чужих сайтов она не передается

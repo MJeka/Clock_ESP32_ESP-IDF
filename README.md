@@ -1,315 +1,354 @@
 # 🕒 Smart Clock ESP32 (ESP-IDF)
 
+**English** · [Русский](README.ru.md) · [Українська](README.uk.md) · [Changelog](CHANGELOG.md)
+
 <p align="center">
-  <img src="images/preview.png" alt="Smart Clock Preview" width="600">
+  <img src="images/preview.en.png" alt="Smart Clock Preview" width="600">
 </p>
 
-<p align="center"><em>Отрисовка экрана по коду, не фотография.</em></p>
+<p align="center"><em>The screen as drawn from the code, not a photo.</em></p>
 
-Это умные часы с погодой и воздушной тревогой на **ESP32** с дисплеем **ST7789**. Они показывают время, дату, температуру и влажность на улице, а настраиваются прямо из браузера — с телефона или компьютера.
+This is a smart clock with weather and air raid alerts, built on an **ESP32** with an **ST7789** display. It shows the time, the date and the temperature and humidity outside, and it is set up right from a browser on a phone or a computer.
 
-Раньше проект был написан на Arduino. Код версии **0.1.6** перенесли на чистый **ESP-IDF 5.5.3** и доработали. Arduino-версия считается устаревшей.
-
----
-
-## ✨ Что умеют часы
-
-- 🖥️ **Наглядный экран**: интерфейс на **LVGL 8.3**, нарисованный в SquareLine Studio.
-- ☁️ **Погода**: берется из бесплатного сервиса **Open-Meteo** по защищенному соединению (HTTPS).
-- ⏰ **Точное время**: часы сами сверяются с интернетом (NTP) и учитывают местный часовой пояс и переход на летнее время.
-- 🌓 **Ночной режим**: ночью экран сам становится тусклее — по заданному расписанию.
-- 🌐 **Настройка из браузера**: Wi-Fi, город и яркость меняются на веб-странице часов.
-- 🛜 **Настройка с телефона**: если домашней сети нет, часы сами раздают Wi-Fi, и настроить их можно прямо с телефона.
-- 🔌 **Не боятся обрывов связи**: без интернета часы не перезагружаются, а когда связь вернется, время и погода подтянутся сами.
-- 🚦 **Значок сети**: в правом верхнем углу сразу видно, есть ли Wi-Fi и интернет.
-- 🚨 **Воздушная тревога**: значок справа от даты покажет, что в выбранном городе тревога, и чем угрожают (alerts.in.ua).
-- 📲 **Обновление без проводов**: новую прошивку можно залить по Wi-Fi. Если новая прошивка не запустится, часы вернутся к прежней.
+The project started out on Arduino. The code of version **0.1.6** was moved to plain **ESP-IDF 5.5.3** and improved. The Arduino version is considered outdated.
 
 ---
 
-## 📂 Структура проекта
+## ✨ What the clock can do
+
+- 🖥️ **A clear screen**: an **LVGL 8.3** interface designed in SquareLine Studio.
+- ☁️ **Weather**: from the free **Open-Meteo** service over a secure (HTTPS) connection.
+- ⏰ **Accurate time**: the clock syncs with the internet (NTP) on its own and follows the local time zone and daylight saving time.
+- 🌓 **Night mode**: at night the screen dims by itself, on a schedule of your choice.
+- 🌐 **Setup from a browser**: Wi-Fi, city and brightness are changed on the clock's own web page.
+- 🗣️ **Three languages**: the screen and the web page speak English, Russian and Ukrainian. Another language takes a single file.
+- 🛜 **Setup from a phone**: with no home network around, the clock starts its own Wi-Fi, and it can be set up straight from a phone.
+- 🔌 **Not afraid of outages**: the clock does not restart when the internet is gone, and time and weather come back by themselves once the connection returns.
+- 🚦 **Network icon**: the top right corner shows at a glance whether Wi-Fi and the internet are there.
+- 🚨 **Air raid alerts**: an icon to the right of the date shows that there is an alert in the chosen city and what the threat is (alerts.in.ua).
+- 📲 **Wireless updates**: new firmware can be uploaded over Wi-Fi. If the new firmware fails to start, the clock goes back to the previous one.
+
+---
+
+## 📂 Project layout
 
 ### 📁 `main/`
-Здесь весь код часов:
+All the code of the clock lives here:
 
-- **`main.cpp`** — запуск, рабочий режим, режим настройки и главный цикл.
-- **`display.cpp`** — дисплей ST7789, подсветка, LVGL и заставка. Здесь же заданы пины.
-- **`clock_ui.cpp`** — что видно на экране: время, дата, погода, значок сети и яркость.
-- **`provider_om.cpp`** — запрос погоды у Open-Meteo и разбор ответа.
-- **`ui_weather.cpp`** — таблица: какую картинку показывать для какого кода погоды (WMO).
-- **`wifi_manager.cpp`** — подключение к Wi-Fi, точка доступа и поиск сетей.
-- **`dns_server.cpp`** — благодаря этому файлу телефон сам открывает страницу настройки.
-- **`internet_check.cpp`** — в фоне проверяет, есть ли интернет.
-- **`http_server.cpp`**, **`web_pages.cpp`**, **`web_utils.cpp`** — веб-сервер, страница настроек и разбор форм.
-- **`web_auth.cpp`** — пароль веб-страницы и вход по нему.
-- **`alerts.cpp`**, **`alerts_parser.cpp`** — опрос сервиса тревог и разбор его ответов.
-- **`alert_icons.c`** — значки тревоги, их создает скрипт `tools/make_alert_icons.py`.
-- **`wifi_icons.c`** — значок сети 14x11 и красная черта, их создает скрипт `tools/make_wifi_icons.py`.
-- **`https_client.cpp`** — защищенные запросы в интернет (погода и тревоги).
-- **`ota_manager.cpp`** — прием прошивки по Wi-Fi.
-- **`settings_manager.cpp`** — хранение настроек в памяти часов (NVS).
-- **`include/`** — заголовки, база городов `cities_db.h` и личный файл `secrets.h` (в git он не попадает).
-- **`ui/`** — графика и шрифты из **SquareLine Studio**.
+- **`main.cpp`** — startup, normal mode, setup mode and the main loop.
+- **`display.cpp`** — the ST7789 display, backlight, LVGL and the splash screen. The pins are defined here too.
+- **`clock_ui.cpp`** — what is on the screen: time, date, weather, network icon and brightness.
+- **`provider_om.cpp`** — the Open-Meteo weather request and parsing the response.
+- **`ui_weather.cpp`** — the table of which picture to show for which weather code (WMO).
+- **`wifi_manager.cpp`** — Wi-Fi connection, access point and network scan.
+- **`dns_server.cpp`** — thanks to this file a phone opens the setup page by itself.
+- **`internet_check.cpp`** — checks in the background whether the internet is available.
+- **`http_server.cpp`**, **`web_pages.cpp`**, **`web_utils.cpp`** — the web server, the settings page and form parsing.
+- **`web_auth.cpp`** — the web page password and logging in with it.
+- **`lang.cpp`** — the chosen language: storing it and handing out strings.
+- **`lang/`** — translations, one file per language: `en.txt`, `ru.txt`, `uk.txt`.
+- **`font_extra20.c`** — letters for screen messages that the main font lacks; generated by `tools/make_extra_font.py`.
+- **`alerts.cpp`**, **`alerts_parser.cpp`** — polling the alert service and parsing its answers.
+- **`alert_icons.c`** — the alert icons, generated by `tools/make_alert_icons.py`.
+- **`wifi_icons.c`** — the 14x11 network icon and the red stroke, generated by `tools/make_wifi_icons.py`.
+- **`https_client.cpp`** — secure requests to the internet (weather and alerts).
+- **`ota_manager.cpp`** — receiving firmware over Wi-Fi.
+- **`settings_manager.cpp`** — keeping the settings in the clock's memory (NVS).
+- **`include/`** — headers, the city database `cities_db.h` and the private `secrets.h` file (it never gets into git).
+- **`ui/`** — graphics and fonts from **SquareLine Studio**.
 
 ### 📁 `ui_project/`
-Проект **SquareLine Studio** для экрана часов: открывается файлом `Clock_ESP32.spj`, экспорт уже настроен в `main/ui/`. Два значка настраивает не проект, а прошивка (`clock_ui.cpp`):
+The **SquareLine Studio** project of the clock screen: it opens with `Clock_ESP32.spj`, and the export to `main/ui/` is already set up. Two icons are controlled by the firmware (`clock_ui.cpp`), not by the project:
 
-- `AlertIcon` (значок тревоги): прошивка меняет рисунок и цвет и ставит значок ровно посередине между датой и правым краем экрана. Высота задается в проекте.
-- `WiFiStatus` (значок сети): в проекте это просто пустой прямоугольник 14x11 на месте значка. Прошивка делает его прозрачным и сама рисует внутри значок Wi-Fi.
+- `AlertIcon` (alert icon): the firmware changes the picture and the colour and puts the icon exactly halfway between the date and the right edge of the screen. The height is set in the project.
+- `WiFiStatus` (network icon): in the project this is just an empty 14x11 rectangle where the icon goes. The firmware makes the rectangle transparent and draws the Wi-Fi icon inside.
 
-### 📄 Файлы сборки
-- **`sdkconfig.defaults`** — настройки ESP-IDF и LVGL. Из него при сборке создается `sdkconfig`, поэтому после правок `sdkconfig` нужно удалить и собрать проект заново.
-- **`partitions_8mb.csv`** — разметка памяти. Разметка такая же, как в Arduino-версии, поэтому прошивки можно менять по Wi-Fi и настройки не пропадут.
-- **`versioning.py`** — берет версию прошивки из тега git и следит, чтобы номер в `version.json` не отставал.
-- **`version.json`** — номер текущей версии. Этот номер обновляет `release.py` при выпуске.
-- **`ota_upload.py`** — прошивает часы по Wi-Fi.
-- **`release.py`** — выпускает новую версию.
-
----
-
-## 🌤️ Погода
-
-Часы спрашивают погоду каждые 15 минут. Если не получилось, пробуют снова через 2 минуты, а при смене города — сразу. Пока сервер отвечает, экран не замирает: запрос идет отдельно, в фоне. Пока погоды еще нет, вместо температуры и влажности видны прочерки. Давление часы тоже получают, но на экран не выводят.
-
-Нужен другой источник погоды? Достаточно реализовать интерфейс `WeatherProvider` из `weather_provider.h`, который возвращает структуру `weather_data`.
+### 📄 Build files
+- **`sdkconfig.defaults`** — ESP-IDF and LVGL settings. The build creates `sdkconfig` from this file, so after editing it, delete `sdkconfig` and build the project again.
+- **`partitions_8mb.csv`** — the memory layout. It is the same as in the Arduino version, so firmware can be swapped over Wi-Fi without losing settings.
+- **`tools/make_lang.py`** — turns the translations from `main/lang/` into firmware code during the build.
+- **`versioning.py`** — takes the firmware version from the git tag and makes sure the number in `version.json` does not fall behind.
+- **`version.json`** — the current version number, updated by `release.py` on each release.
+- **`ota_upload.py`** — uploads firmware to the clock over Wi-Fi.
+- **`release.py`** — releases a new version.
 
 ---
 
-## 🚨 Воздушная тревога
+## 🌤️ Weather
 
-Каждые 30 секунд часы спрашивают у [alerts.in.ua](https://alerts.in.ua), нет ли тревоги в выбранном городе. Для этого нужен бесплатный токен — личный ключ доступа. Токен выдают через [форму запроса](https://alerts.in.ua/api-request), а вписывают на веб-странице часов. Токен запомнится и не пропадет после обновления прошивки. Можно и заранее записать токен в `ALERTS_TOKEN` перед сборкой: такой токен действует, пока на странице ничего не введено.
+The clock asks for the weather every 15 minutes. If that fails, it tries again in 2 minutes, and when the city is changed, right away. The screen does not freeze while the server is answering: the request runs separately, in the background. Until the first weather arrives, dashes are shown instead of temperature and humidity. The clock also receives the air pressure but does not display it.
 
-Если значок тревоги не нужен, значок можно выключить на веб-странице. Тогда оттуда тоже пропадут блок тревоги и поле токена, останется только строка о тревоге внизу.
+Want another weather source? Implement the `WeatherProvider` interface from `weather_provider.h`, returning a `weather_data` structure.
 
-![Значок тревоги справа от даты](images/alert.png)
+---
 
-*Отрисовка экрана по коду, не фотография.*
+## 🚨 Air raid alerts
 
-| Как выглядит | Цвет или рисунок | Что значит |
+Every 30 seconds the clock asks [alerts.in.ua](https://alerts.in.ua) whether there is an alert in the chosen city. This needs a free token, a personal access key. Tokens are issued through the [request form](https://alerts.in.ua/api-request) and entered on the clock's web page. The token is remembered and survives firmware updates. It can also be written into `ALERTS_TOKEN` before the build: that token is used as long as nothing has been entered on the page.
+
+If the alert icon is not needed, it can be switched off on the web page. The alert block and the token field then disappear from the page too, and only the alert line at the bottom remains.
+
+![Alert icon to the right of the date](images/alert.en.png)
+
+*The screen as drawn from the code, not a photo.*
+
+| Looks like | Colour or picture | Meaning |
 | :---: | :--- | :--- |
-| — | Нет значка | Тревоги нет. Значка не будет и тогда, когда он выключен, не задан токен или города нет в базе |
-| <img src="images/alert_drone_orange.png" width="40" alt="оранжевый дрон"> <img src="images/alert_missile_orange.png" width="40" alt="оранжевая ракета"> | Оранжевый | Желтый уровень |
-| <img src="images/alert_drone_red.png" width="40" alt="красный дрон"> <img src="images/alert_missile_red.png" width="40" alt="красная ракета"> | Красный | Красный уровень |
-| <img src="images/alert_drone_orange.png" width="40" alt="дрон"> <img src="images/alert_missile_red.png" width="40" alt="ракета"> | Дрон или ракета | Чем угрожают. Авиация и авиабомбы показываются ракетой. Если вид угрозы не указан: при желтом уровне — дрон, при красном — ракета |
-| <img src="images/alert_unknown.png" width="40" alt="серый знак вопроса"> | Серый знак вопроса | Часы не знают, что сейчас: данных нет больше 2 минут или сервис не принял токен |
+| — | No icon | No alert. There is also no icon when it is switched off, no token is set or the city is not in the database |
+| <img src="images/alert_drone_orange.png" width="40" alt="orange drone"> <img src="images/alert_missile_orange.png" width="40" alt="orange missile"> | Orange | Yellow level |
+| <img src="images/alert_drone_red.png" width="40" alt="red drone"> <img src="images/alert_missile_red.png" width="40" alt="red missile"> | Red | Red level |
+| <img src="images/alert_drone_orange.png" width="40" alt="drone"> <img src="images/alert_missile_red.png" width="40" alt="missile"> | Drone or missile | The kind of threat. Aircraft and glide bombs are shown as a missile. If the kind is not reported: a drone at the yellow level, a missile at the red one |
+| <img src="images/alert_unknown.png" width="40" alt="grey question mark"> | Grey question mark | The clock does not know what is going on: no data for more than 2 minutes, or the service rejected the token |
 
-*Значки в таблице — отрисовка по коду, увеличено.*
+*The icons in the table are drawn from the code and enlarged.*
 
-То же самое написано и внизу веб-страницы.
+The same information is written at the bottom of the web page.
 
-### Коды городов
+### City codes
 
-Часы сами находят, какие коды alerts.in.ua соответствуют выбранному городу. Коды записаны в базе `main/include/cities_db.h`, по одной строке на город:
+The clock finds the alerts.in.ua codes of the chosen city by itself. The codes are stored in `main/include/cities_db.h`, one line per city:
 
 ```
 "Одесса|Одеса|Odesa|UA|46.4825|30.7233|964/104/18"
 ```
 
-| Поле | Пример | Значение |
+| Field | Example | Meaning |
 | :--- | :--- | :--- |
-| 1–3 | `Одесса`, `Одеса`, `Odesa` | Название на русском, украинском и английском |
-| 4 | `UA` | Код страны |
-| 5–6 | `46.4825`, `30.7233` | Широта и долгота для погоды |
-| 7 | `964/104/18` | Коды alerts.in.ua: громада / район / область |
+| 1–3 | `Одесса`, `Одеса`, `Odesa` | The name in Russian, Ukrainian and English |
+| 4 | `UA` | Country code |
+| 5–6 | `46.4825`, `30.7233` | Latitude and longitude for the weather |
+| 7 | `964/104/18` | alerts.in.ua codes: hromada / raion / oblast |
 
-Часы покажут тревогу, если она объявлена хотя бы по одному из трех кодов. `0` означает, что код не учитывается:
+The clock shows an alert if it is declared for at least one of the three codes. `0` means the code is ignored:
 
-- **Киев, Севастополь** — один собственный код, без района и области.
-- **Харьков, Запорожье** — без района: в этих городах тревогу объявляют отдельно от него.
-- **Города Крыма** — только код всего Крыма.
+- **Kyiv, Sevastopol** — a single code of their own, no raion or oblast.
+- **Kharkiv, Zaporizhzhia** — no raion: alerts in these cities are declared separately from it.
+- **Cities of Crimea** — only the code of the whole of Crimea.
 
-Нужного города нет в списке? Тогда в базу дописывают строку с кодами из [списка UID](https://devs.alerts.in.ua/), обновляют прошивку и выбирают этот город на веб-странице.
+The city you need is not on the list? Add a line with its codes from the [list of UIDs](https://devs.alerts.in.ua/), update the firmware and pick that city on the web page.
 
 > [!WARNING]
-> Данные могут запаздывать. Часы не заменяют сирену и официальное приложение.
+> The data may be delayed. The clock does not replace the siren or the official app.
 
 ---
 
-## 🚦 Индикатор сети
+## 🚦 Network icon
 
-Маленький значок Wi-Fi (14x11 пикс.) в правом верхнем углу экрана подсказывает, все ли в порядке со связью:
+A small Wi-Fi icon (14x11 px) in the top right corner of the screen tells whether the connection is all right:
 
-| Как выглядит | Значок | Wi-Fi | Интернет |
+| Looks like | Icon | Wi-Fi | Internet |
 | :---: | :--- | :---: | :---: |
-| <img src="images/wifi_ok.png" width="40" alt="белый значок"> | ⚪ Белый | есть | есть |
-| <img src="images/wifi_no_internet.png" width="40" alt="оранжевый значок"> | 🟠 Желто-оранжевый | есть | нет |
-| <img src="images/wifi_off.png" width="40" alt="перечеркнутый значок"> | Серый, перечеркнут красным | нет | нет |
+| <img src="images/wifi_ok.png" width="40" alt="white icon"> | ⚪ White | yes | yes |
+| <img src="images/wifi_no_internet.png" width="40" alt="orange icon"> | 🟠 Amber | yes | no |
+| <img src="images/wifi_off.png" width="40" alt="crossed out icon"> | Grey, crossed out in red | no | no |
 
-*Значки в таблице — отрисовка по коду, увеличено.*
+*The icons in the table are drawn from the code and enlarged.*
 
-Интернет часы проверяют сами: ненадолго подключаются к `1.1.1.1`, а если не вышло — к `8.8.8.8` (порт 443, никакие данные не передаются). Когда интернет есть, проверка идет раз в 30 секунд, когда нет — раз в 10 секунд. Поэтому значок меняется не мгновенно: о пропаже интернета значок сообщит в пределах ~35 секунд, о возвращении связи — в пределах ~15.
-
----
-
-## 🛠️ Что понадобится
-
-- **ESP-IDF 5.5.3**. Библиотеки LVGL, ArduinoJson и mDNS скачаются сами при первой сборке.
-- **Железо**: ESP32 с памятью 8 МБ, дисплей ST7789 (240x320), по желанию тачскрин XPT2046.
+The clock checks the internet on its own: it briefly connects to `1.1.1.1`, and if that fails, to `8.8.8.8` (port 443, no data is sent). With the internet up, the check runs every 30 seconds, without it, every 10 seconds. So the icon does not change instantly: a lost internet connection shows up within about 35 seconds, a restored one within about 15.
 
 ---
 
-## 🔌 Подключение оборудования
+## 🛠️ What you need
 
-### 1. Дисплей (ST7789)
-| Пин дисплея | Пин ESP32 | Описание |
+- **ESP-IDF 5.5.3**. The LVGL, ArduinoJson and mDNS libraries are downloaded automatically during the first build.
+- **Hardware**: an ESP32 with 8 MB of flash, an ST7789 display (240x320) and, optionally, an XPT2046 touchscreen.
+
+---
+
+## 🔌 Wiring
+
+### 1. Display (ST7789)
+| Display pin | ESP32 pin | Description |
 | :--- | :--- | :--- |
-| **VCC** | 3.3V | Питание |
-| **GND** | GND | Земля |
+| **VCC** | 3.3V | Power |
+| **GND** | GND | Ground |
 | **SCL (SCLK)** | 18 | SPI Clock |
 | **SDA (MOSI)** | 23 | SPI Data |
 | **RES (RST)** | 33 | Reset |
 | **DC** | 27 | Data / Command |
 | **CS** | 5 | Chip Select |
-| **BLK (BL)** | 22 | Подсветка (PWM) |
+| **BLK (BL)** | 22 | Backlight (PWM) |
 
-### 2. Тачскрин (XPT2046)
-Тачскрин можно не подключать: пины для него отведены, но нынешняя прошивка тачскрин не использует.
+### 2. Touchscreen (XPT2046)
+The touchscreen can be left unconnected: pins are reserved for it, but the current firmware does not use it.
 
-| Пин тача | Пин ESP32 | Описание |
+| Touch pin | ESP32 pin | Description |
 | :--- | :--- | :--- |
 | **TSCK** | 12 | SPI Clock |
 | **TMISO** | 13 | SPI MISO |
 | **TMOSI** | 15 | SPI MOSI |
 | **TCS** | 14 | Chip Select |
-| **EN** | 3.3V | Питание Touch |
+| **EN** | 3.3V | Touch power |
 
 > [!NOTE]
-> Частота SPI дисплея — 40 МГц. Частота и все пины заданы в начале файла `main/display.cpp`.
+> The display SPI frequency is 40 MHz. The frequency and all pins are defined at the top of `main/display.cpp`.
 
 ---
 
-## ⚙️ Настройки перед сборкой
+## ⚙️ Settings before the build
 
-Перед первой сборкой из шаблона создают файл `secrets.h` и заполняют его:
+Before the first build, create `secrets.h` from the template and fill it in:
 ```bash
 cp main/include/secrets.h.example main/include/secrets.h
 ```
 
-| Переменная | Что это |
+| Setting | What it is |
 | :--- | :--- |
-| `city_legacy` | Город, который часы покажут, пока не выбран другой. Координаты по умолчанию (Киев) заданы в `settings_manager.cpp`. |
-| `TZ_INFO` | Часовой пояс в формате POSIX (Киев: `EET-2EEST,M3.5.0/3,M10.5.0/4`). |
-| `ntpServer`, `ntpServer2` | Основной и резервный серверы времени. |
-| `OTA_HOSTNAME` | Имя часов в сети (`Clock-ESP32` → `Clock-ESP32.local`). |
-| `OTA_PASSWORD` | Свой пароль для прошивки по Wi-Fi. Можно не задавать — тогда действует стандартный, см. [Пароли](#-пароли). |
-| `ALERTS_TOKEN` | Запасной токен alerts.in.ua. Можно оставить пустым и ввести токен на веб-странице. |
+| `city_legacy` | The city the clock shows until another one is picked. The default coordinates (Kyiv) are set in `settings_manager.cpp`. |
+| `TZ_INFO` | The time zone in POSIX format (Kyiv: `EET-2EEST,M3.5.0/3,M10.5.0/4`). |
+| `ntpServer`, `ntpServer2` | The main and the backup time server. |
+| `OTA_HOSTNAME` | The clock's name on the network (`Clock-ESP32` → `Clock-ESP32.local`). |
+| `OTA_PASSWORD` | Your own password for flashing over Wi-Fi. It may be left out, then the default one is used, see [Passwords](#-passwords). |
+| `ALERTS_TOKEN` | A fallback alerts.in.ua token. It may stay empty, with the token entered on the web page. |
+| `DEFAULT_LANGUAGE` | The language of a new clock: `"en"`, `"ru"`, `"uk"`. While the line is commented out, English. |
 
 > [!NOTE]
-> Для погоды никакой ключ не нужен. Часовой пояс задается только в `TZ_INFO` и не меняется при выборе другого города.
+> The weather needs no key at all. The time zone is set only in `TZ_INFO` and does not change when another city is picked.
 
 ---
 
-## 📡 Веб-интерфейс
+## 🗣️ Languages
 
-### Первый запуск
+One language serves everything, both the web page and the clock screen. It is switched with the buttons in the top right corner of the page. The clock remembers the choice, and it survives restarts and firmware updates. Only a "Full reset" brings back the default language.
 
-Новые часы еще не знают домашнюю сеть, поэтому создают собственную точку доступа Wi-Fi и пишут на экране название этой точки и пароль.
+A new clock speaks English. To make it start in Russian or Ukrainian, add a line to `secrets.h` before the build:
 
-1. С телефона или компьютера нужно подключиться к сети `ESP-CLOCK-XXXX` (какой у этой сети пароль — см. [Пароли](#-пароли)).
-2. Открыть `192.168.4.1`, выбрать домашнюю сеть, ввести пароль этой сети и нажать «Подключить».
-3. Часы перезагрузятся и подключатся к дому. Теперь страница настроек открывается по адресу `http://Clock-ESP32.local`.
+```c
+#define DEFAULT_LANGUAGE "uk"
+```
 
-Точка доступа появится и в том случае, если при включении домашняя сеть не отвечает — например, роутер еще загружается. Часы каждые 30 секунд пробуют подключиться к домашней сети снова (пока к точке доступа никто не подключен), а через 15 минут перезагружаются.
+This setting applies until a language is picked on the page itself.
 
-### Страница настроек
+### Adding a language
 
-![Веб-интерфейс часов на широком экране](images/web.png)
+1. Copy `main/lang/en.txt` under the code of the new language, for example `de.txt`.
+2. Translate everything after the `=` sign, and in the `lang_name` line write the name of the language in that language (`Deutsch`). The keys on the left stay as they are. The `<` character cannot be used in the text.
+3. Build the firmware again with `idf.py reconfigure build`. The button of the new language appears on the page by itself.
 
-*Снимок страницы с примерными данными: город, сети и токен заменены.*
+If a string is missing from a translation, the clock shows the English one, and the build warns about it.
 
-Что на ней есть:
+The screen has a limit: the message font has Russian, Ukrainian and Latin letters (including ones with marks, such as `ä`, `é`, `ł`), while the large font of the weekdays has only Russian and plain Latin ones. So the days (`day_0` is Sunday, … `day_6` is Saturday) are written with two such letters. Other alphabets need a new font.
 
-| Блок | Что в нем |
+---
+
+## 📡 Web interface
+
+### First start
+
+A new clock does not know the home network yet, so it creates its own Wi-Fi access point and writes its name and password on the screen.
+
+<img src="images/screen_setup.en.png" width="320" alt="Clock screen in setup mode">
+
+*The screen as drawn from the code, not a photo.*
+
+1. Connect a phone or a computer to the `ESP-CLOCK-XXXX` network (for its password, see [Passwords](#-passwords)).
+2. Open `192.168.4.1`, choose the home network, enter the password of that network and press "CONNECT".
+3. The clock restarts and joins the home network. From now on the settings page is at `http://Clock-ESP32.local`.
+
+The access point also appears if the home network does not answer at power-on, for example while the router is still booting. The clock tries the home network again every 30 seconds (while nobody is connected to the access point) and restarts after 15 minutes.
+
+### Settings page
+
+![The clock's web interface on a wide screen](images/web.en.png)
+
+*A snapshot of the page with sample data: the city, networks and token are made up.*
+
+What is on the page:
+
+| Block | What is in it |
 | :--- | :--- |
-| **Верхняя карточка** | Город, домашняя сеть Wi-Fi, качество сигнала и когда получена погода |
-| **Часы** | Город, яркость днем и ночью, начало и конец ночного режима. Город выбирается только из списка (база `cities_db.h`), вместе с ним запоминаются координаты |
-| **Воздушная тревога** | Включение значка и токен alerts.in.ua. Сохраненный токен виден только по первым символам. Если оставить поле пустым, токен не изменится |
-| **СОХРАНИТЬ** | Сохраняет блоки «Часы» и «Воздушная тревога» |
-| **Wi-Fi** | Найденные сети с уровнем сигнала (сети с одинаковым названием объединяются), поля названия сети и пароля, кнопка «Подключить». «Обновить» ищет сети заново, а название можно вписать и вручную. Раздел сворачивается |
-| **Пароль страницы** | Задать, сменить или убрать пароль на эту страницу (см. [Пароли](#-пароли)). На снимке свернут |
-| **Обслуживание** | Перезагрузка, сброс Wi-Fi и полный сброс настроек — только кнопками на странице. На снимке свернут |
-| **Служебная информация** | Код погоды (WMO), время обновления страницы, состояние тревоги, версия прошивки |
+| **Language buttons** | Switch the language of the page and of the clock screen |
+| **Top card** | City, home Wi-Fi network, signal quality and when the weather was received |
+| **Clock** | City, day and night brightness, start and end of night mode. The city can only be picked from the list (the `cities_db.h` database), and its coordinates are saved with it |
+| **Air raid alert** | Turning the icon on or off, and the alerts.in.ua token. Only the first characters of a saved token are visible. An empty field leaves the token unchanged |
+| **SAVE** | Saves the "Clock" and "Air raid alert" blocks |
+| **Wi-Fi** | Networks found, with signal level (networks with the same name are merged), fields for the network name and password, the "CONNECT" button. "Refresh" scans again, and a name can also be typed by hand. The section folds |
+| **Page password** | Setting, changing or removing the password of this page (see [Passwords](#-passwords)). Folded in the snapshot |
+| **Maintenance** | Restart, Wi-Fi reset and full reset, only by the buttons on the page. Folded in the snapshot |
+| **Service information** | Weather code (WMO), page update time, alert state, firmware version |
 
-Во время тревоги вверху страницы появляется красный или желтый блок (на снимке тревоги нет). Страница темная: на телефоне блоки идут друг под другом, на широком экране — в две колонки.
+During an alert a red or yellow block appears at the top of the page (there is no alert in the snapshot). The page is dark: on a phone the blocks go one under another, on a wide screen in two columns.
 
-Открытую страницу не нужно перезагружать, чтобы увидеть свежие сведения: каждые 30 секунд она сама обновляет тревогу, код погоды и время получения погоды. «Обновлено» внизу показывает, когда это было в последний раз. Все остальное (город, сеть, настройки, список сетей) меняется только после перезагрузки страницы или нажатия кнопки.
+An open page does not need reloading to show fresh information: every 30 seconds it updates the alert, the weather code and the weather time by itself. "Updated" at the bottom shows when that last happened. Everything else (city, network, settings, network list) changes only after reloading the page or pressing a button.
+
+If the language is switched in another tab or on another device, an open page (the login page too) changes its language by itself, within 30 seconds or right away on returning to the tab. Nothing typed gets lost: while there are unsaved changes or the cursor is in a field, the page waits.
 
 > [!WARNING]
-> По умолчанию у страницы нет пароля. И даже с паролем данные идут без шифрования, поэтому открывать доступ к часам из интернета не стоит.
+> By default the page has no password. And even with a password the data travels unencrypted, so it is not a good idea to open the clock to the internet.
 
 ---
 
-## 🔑 Пароли
+## 🔑 Passwords
 
-У часов три разных пароля. Вот они:
+The clock has three different passwords:
 
-| Пароль | Какой | Где задается |
+| Password | Value | Where it is set |
 | :--- | :--- | :--- |
-| Точка доступа `ESP-CLOCK-XXXX` | `clockXXXX` — у каждых часов свой | Составляется из MAC-адреса платы, не меняется |
-| Обновление по Wi-Fi (OTA) | `clockota`, если не задали свой | `OTA_PASSWORD` в `secrets.h` |
-| Веб-страница | сначала пароля нет | На самой странице |
+| Access point `ESP-CLOCK-XXXX` | `clockXXXX`, different for every clock | Built from the board's MAC address, cannot be changed |
+| Update over Wi-Fi (OTA) | `clockota` unless you set your own | `OTA_PASSWORD` in `secrets.h` |
+| Web page | none at first | On the page itself |
 
-### Пароль точки доступа
+### Access point password
 
-Нужен при настройке часов с телефона. `XXXX` в названии сети — это последние два байта MAC-адреса платы, поэтому у каждых часов свои знаки. Пароль — слово `clock` и эти же четыре знака. Например, у сети `ESP-CLOCK-1A2B` пароль `clock1A2B`.
+It is needed when setting up the clock from a phone. `XXXX` in the network name is the last two bytes of the board's MAC address, so every clock has its own characters. The password is the word `clock` followed by the same four characters. For example, the password of the `ESP-CLOCK-1A2B` network is `clock1A2B`.
 
-Подсматривать никуда не нужно: название и пароль написаны на экране часов. Это защита лишь от случайных людей, ведь по названию сети пароль легко угадать. Поменять само правило можно только в коде: `AP_PASSWORD_PREFIX` в `main/wifi_manager.cpp` (пароль должен быть не короче 8 символов).
+There is nothing to look up: the name and the password are written on the clock screen. This only keeps out passers-by, since the password is easy to guess from the network name. The rule itself can be changed only in the code: `AP_PASSWORD_PREFIX` in `main/wifi_manager.cpp` (the password must be at least 8 characters long).
 
-### Пароль обновления по Wi-Fi (OTA)
+### Password for updating over Wi-Fi (OTA)
 
-Этот пароль не дает посторонним залить в часы чужую прошивку. Если его не меняли, это `clockota` — но такой пароль знает каждый, кто читал это описание. Лучше придумать свой и вписать его в `secrets.h`, в строку `OTA_PASSWORD` (эту строку нужно раскомментировать). `ota_upload.py` берет пароль из того же файла, так что вводить его руками не придется.
+This password keeps strangers from uploading their firmware into the clock. Unless changed, it is `clockota`, and anyone who has read this description knows it. It is better to make up your own and write it into the `OTA_PASSWORD` line of `secrets.h` (the line has to be uncommented). `ota_upload.py` reads the password from the same file, so there is no need to type it by hand.
 
-**Как сменить пароль.** Часы проверяют пароль той прошивки, что работает на них прямо сейчас. Поэтому сначала им нужно отдать новую прошивку, назвав старый пароль. Провод для этого не нужен:
+**How to change the password.** The clock checks the password of the firmware it is running right now. So the new firmware has to be handed over first, using the old password. No cable is needed:
 
-1. Новый `OTA_PASSWORD` вписывают в `secrets.h` (а чтобы вернуться к стандартному, строку закомментируют).
-2. Собирают прошивку: `idf.py build`.
-3. Заливают прошивку, назвав **старый** пароль: `python3 ota_upload.py --password СТАРЫЙ_ПАРОЛЬ` (если раньше был стандартный — `clockota`).
-4. Готово. Дальше `python3 ota_upload.py` сам берет новый пароль из `secrets.h`.
+1. Write the new `OTA_PASSWORD` into `secrets.h` (or comment the line out to go back to the default one).
+2. Build the firmware: `idf.py build`.
+3. Upload it, using the **old** password: `python3 ota_upload.py --password OLD_PASSWORD` (`clockota` if it was the default one).
+4. Done. From now on `python3 ota_upload.py` takes the new password from `secrets.h` by itself.
 
-**Если старый пароль забыли,** часы нужно прошить по USB (`idf.py -p ПОРТ flash`). Настройки останутся на месте, а действовать начнет пароль из `secrets.h`.
+**If the old password is forgotten,** flash the clock over USB (`idf.py -p PORT flash`). The settings stay, and the password from `secrets.h` takes effect. Flashing over USB also resets the web page password.
 
-По домашней сети пароль OTA передается без шифрования.
+The OTA password travels over the home network unencrypted.
 
-### Пароль веб-страницы
+### Web page password
 
-Сначала пароля нет: страницу часов может открыть любой, кто подключен к домашней сети. Чтобы это закрыть, на странице открывают раздел «Пароль страницы», вводят новый пароль в оба поля и нажимают «Задать пароль». Подойдет любой из 4–32 символов: латиница, цифры, знаки. Два поля нужны, чтобы не ошибиться при наборе: если пароли в полях не совпадут, страница скажет об этом и ничего не изменит.
+At first there is none: anyone connected to the home network can open the clock's page. To close that, open the "Page password" section on the page, type a new password into both fields and press "SET PASSWORD". Any 4–32 characters will do: Latin letters, digits, symbols. Two fields guard against typos: if they do not match, the page says so and changes nothing.
 
-![Раздел «Пароль страницы»: без пароля и с заданным паролем](images/web_password.png)
+![The "Page password" section without and with a password](images/web_password.en.png)
 
-*Слева пароль не задан, справа задан.*
+*Left: no password set. Right: password set.*
 
-Сразу после этого страница попросит новый пароль — и дальше будет спрашивать его у каждого, кто открывает часы из браузера. На странице входа всего одно поле, «Пароль»: никакого имени пользователя не нужно. Пока пароль не введен, нельзя ни посмотреть настройки, ни нажать что-нибудь.
+Right after that the page asks for the new password, and from then on it asks everyone who opens the clock in a browser. The login page has just one field, "Password": no user name is needed. Until the password is entered, nothing can be viewed or pressed.
 
-![Страница входа с одним полем «Пароль»](images/web_login.png)
+![Login page with a single "Password" field](images/web_login.en.png)
 
-*Так выглядит страница входа.*
+*This is what the login page looks like.*
 
-Вошедший браузер помнит вход, пока его не закроют. Заново пароль спросят и после перезагрузки часов.
+A browser that has logged in stays logged in until it is closed. The password is also asked again after the clock restarts.
 
-**Сменить или убрать пароль** может только тот, кто уже вошел. Для смены в разделе «Пароль страницы» вводят новый пароль в оба поля. Чтобы убрать пароль совсем, оба поля оставляют пустыми и сохраняют — или нажимают «Убрать пароль».
+**Changing or removing the password** is possible only for someone already logged in. To change it, type a new password into both fields of the "Page password" section. To remove it, leave both fields empty and save, or press "Remove password".
 
-**Если пароль забыли — ничего страшного.** Пароль сбрасывает прошивка по USB:
+**Forgot the password? No harm done.** Flashing over USB resets it:
 
-1. Часы подключают к компьютеру кабелем.
-2. Из папки проекта часы прошивают, указав свой порт:
+1. Connect the clock to a computer with a cable.
+2. From the project folder, flash it, giving your own port:
    ```bash
    idf.py -p /dev/cu.usbserial-110 flash
    ```
-   Подойдет и та же самая версия, что уже стоит. Важна именно команда `flash`: команда `app-flash` пароль не сбрасывает.
-3. Когда часы запустятся, открывают их страницу — пароль она больше не спросит.
-4. В разделе «Пароль страницы» задают новый.
+   The same version that is already installed will do. It has to be the `flash` command: `app-flash` does not reset the password.
+3. When the clock has started, open its page. No password is asked any more.
+4. Set a new one in the "Page password" section.
 
-Wi-Fi, город, яркость и токен при этом никуда не денутся.
+Wi-Fi, city, brightness and token all stay where they were.
 
-А вот **обновление по Wi-Fi пароль сохраняет**, как и обычная перезагрузка или отключение питания. Кроме прошивки по USB, пароль убирают только сами вошедшие (как описано выше) и «Полный сброс».
+**An update over Wi-Fi keeps the password,** and so does an ordinary restart or a power cut. Apart from flashing over USB, the password is removed only by someone logged in (as described above) and by a "Full reset".
 
-Страница входа работает и при настройке через точку доступа, в том числе в окошке телефона «вход в сеть».
+The login page also works during setup through the access point, including the phone's "sign in to network" window.
 
 ---
 
-## 📲 Сборка и прошивка
+## 📲 Building and flashing
 
-Сначала прошивку нужно собрать. Если файла `secrets.h` еще нет, о том, как создать этот файл, рассказано в разделе [Настройки перед сборкой](#️-настройки-перед-сборкой). Первая команда включает окружение ESP-IDF (путь зависит от того, куда его установили), вторая собирает:
+First the firmware has to be built. If there is no `secrets.h` yet, see [Settings before the build](#️-settings-before-the-build). The first command turns on the ESP-IDF environment (the path depends on where it is installed), the second one builds:
 
 ```bash
 source ~/.espressif/tools/activate_idf_v5.5.3.sh
@@ -318,43 +357,43 @@ source ~/.espressif/tools/activate_idf_v5.5.3.sh
 idf.py build
 ```
 
-Теперь готовую прошивку заливают в часы подходящим способом:
+Then upload the firmware into the clock the way that suits you:
 
-1. **Новая плата — по USB** (порт указывают свой):
+1. **A new board, over USB** (give your own port):
    ```bash
    idf.py -p /dev/cu.usbserial-110 flash monitor
    ```
-2. **На часах уже эта прошивка — по Wi-Fi**, провода не нужны:
+2. **The clock already runs this firmware: over Wi-Fi**, no cables:
    ```bash
    python3 ota_upload.py
    ```
-3. **На часах старая Arduino-версия — тоже по Wi-Fi** (понадобится установленный PlatformIO):
+3. **The clock runs the old Arduino version: also over Wi-Fi** (PlatformIO has to be installed):
    ```bash
    python3 ota_upload.py --from-arduino
    ```
 
-Вернуть Arduino-версию тоже можно по Wi-Fi:
+Going back to the Arduino version also works over Wi-Fi:
 ```bash
 python3 ota_upload.py --file ../Clock_ESP32/firmware.bin
 ```
 
 > [!NOTE]
-> - Компьютер не находит `Clock-ESP32.local`? Адрес часов можно указать напрямую: `--host 192.168.1.50` (это пример, нужен IP самих часов).
-> - При переходе с Arduino-версии компьютер и часы должны быть в одной подсети: часы сами подключаются к компьютеру за файлом.
-> - Если сменили пароль OTA, стоит заглянуть в [Пароли](#-пароли): часы еще ждут старый.
-> - `-dirty` в конце версии значит, что прошивка собрана из изменений, которые еще не закоммичены в git.
-> - Если после обновления по Wi-Fi не запустились веб-сервер или сеть (домашняя или точка доступа), при следующем включении вернется прежняя прошивка. То же случится, если выключить часы раньше, чем они подключатся.
+> - The computer cannot find `Clock-ESP32.local`? Give the clock's address directly: `--host 192.168.1.50` (an example, use the IP of your clock).
+> - When coming from the Arduino version, the computer and the clock must be on the same subnet: the clock connects to the computer to fetch the file.
+> - If the OTA password was changed, see [Passwords](#-passwords): the clock still expects the old one.
+> - `-dirty` at the end of the version means the firmware was built from changes not yet committed to git.
+> - If the web server or the network (home or access point) fails to start after an update over Wi-Fi, the previous firmware comes back at the next power-on. The same happens if the clock is switched off before it has connected.
 
 ---
 
-## 🏷️ Выпуск новой версии
+## 🏷️ Releasing a new version
 
-- **`dev`** — здесь идет работа: все изменения делаются и проверяются на часах тут.
-- **`main`** — только готовые версии.
-- **Тег** (например, `0.2.0`) отмечает каждый выпуск, чтобы к этому выпуску всегда можно было вернуться. У старых тегов в названии есть `-idf`: `0.1.6-idf` и `0.1.7-idf`.
+- **`dev`** — where the work goes on: all changes are made and tried on the clock here.
+- **`main`** — finished versions only.
+- A **tag** (for example `0.2.0`) marks every release, so that it can always be returned to. Older tags end in `-idf`: `0.1.6-idf` and `0.1.7-idf`.
 
-Когда изменения в `dev` закоммичены и проверены, выпуск делает команда:
+Once the changes in `dev` are committed and tested, one command makes the release:
 ```bash
 python3 release.py 0.2.1
 ```
-Скрипт обновит `version.json`, перенесет изменения в `main` и поставит тег `0.2.1`. После этого часы нужно собрать и прошить, чтобы на заставке появился новый номер. В конце скрипт подскажет, какой командой отправить все на GitHub.
+The script updates `version.json`, moves the changes into `main` and sets the `0.2.1` tag. After that the clock has to be built and flashed for the new number to appear on the splash screen. At the end the script shows which command sends everything to GitHub.

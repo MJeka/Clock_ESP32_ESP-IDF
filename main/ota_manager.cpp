@@ -2,6 +2,7 @@
  * @file ota_manager.cpp
  * @brief Обновление прошивки по воздуху.
  */
+#include "lang.h"             // Тексты на выбранном языке
 #include "ota_manager.h"
 #include "app_control.h"       // Приостановка главного цикла
 #include "display.h"           // Вывод хода обновления
@@ -48,7 +49,7 @@ static bool is_password_valid(httpd_req_t *req) {
  * @return ESP_OK, если прошивка записана и проверена.
  */
 static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
-  *error_text = "Сбой инициализации";
+  *error_text = tr(L_scr_ota_init);
   // Свободный раздел: работающая прошивка остается нетронутой
   const esp_partition_t *partition = esp_ota_get_next_update_partition(nullptr);
   if (partition == nullptr || req->content_len > partition->size)
@@ -75,7 +76,7 @@ static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
     if (length == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < MAX_TIMEOUTS)
       continue; // Короткая пауза в сети: ждем дальше
     if (length <= 0) {
-      *error_text = "Ошибка приема данных";
+      *error_text = tr(L_scr_ota_recv);
       esp_ota_abort(handle);
       return ESP_ERR_TIMEOUT;
     }
@@ -84,7 +85,7 @@ static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
     // Первая часть содержит заголовок: посторонний файл отклоняется здесь
     err = esp_ota_write(handle, buffer.get(), (size_t)length);
     if (err != ESP_OK) {
-      *error_text = "Ошибка записи";
+      *error_text = tr(L_scr_ota_write);
       esp_ota_abort(handle);
       return err;
     }
@@ -93,12 +94,12 @@ static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
     // Экран обновляется раз в 1 %, чтобы не замедлять прием
     int percent = (int)((uint64_t)received * 100 / req->content_len);
     if (percent != last_percent) {
-      update_screen_statusf("Обновление прошивки...\n%d%%", percent);
+      update_screen_statusf("%s\n%d%%", tr(L_scr_ota_progress), percent);
       last_percent = percent;
     }
   }
 
-  *error_text = "Сбой завершения";
+  *error_text = tr(L_scr_ota_finish);
   err = esp_ota_end(handle); // Проверка контрольной суммы
   web_auth_mark_flash(); // Переключение сотрет один сектор otadata, метка останется в другом
   if (err == ESP_OK)
@@ -123,13 +124,13 @@ esp_err_t ota_post_handler(httpd_req_t *req) {
   // Главный цикл останавливается: экран занят ходом обновления
   app_set_paused(true);
   show_status_layer();
-  update_screen_status("Обновление...\n0%");
+  update_screen_statusf("%s\n0%%", tr(L_scr_ota_start));
 
   const char *error_text = ""; // Этап, на котором произошла ошибка
   esp_err_t err = receive_firmware(req, &error_text);
   if (err == ESP_OK) {
     ESP_LOGI(TAG, "Update complete, restarting");
-    update_screen_status("Готово!\nПерезагрузка");
+    update_screen_statusf("%s\n%s", tr(L_scr_ota_done), tr(L_scr_restarting));
     httpd_resp_sendstr(req, "OK. Rebooting...");
     vTaskDelay(pdMS_TO_TICKS(1000)); // Время на доставку ответа: 1 с
     esp_restart();

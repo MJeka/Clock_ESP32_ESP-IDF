@@ -2,6 +2,7 @@
  * @file main.cpp
  * @brief Запуск часов, режим настройки, рабочий режим и главный цикл.
  */
+#include "lang.h"             // Язык веб-страницы и экрана
 #include "alerts.h"            // Воздушные тревоги
 #include "app_control.h"       // Обращения из веб-сервера
 #include "clock_ui.h"          // Основной экран
@@ -139,7 +140,7 @@ static void sync_system_time() {
 /** @brief Запускает рабочий режим после подключения к Wi-Fi. */
 static void start_online_mode() {
   std::string ip = wifi_get_ip(); // Адрес часов для заставки
-  update_screen_statusf("Сеть подключена!\nIP: %s\n\n\nv. %s", ip.c_str(), BUILD_VERSION);
+  update_screen_statusf("%s\nIP: %s\n\n\nv. %s", tr(L_scr_connected), ip.c_str(), BUILD_VERSION);
   delay_ms(1000);
 
   // Сетевые службы
@@ -151,11 +152,11 @@ static void start_online_mode() {
     ota_confirm_firmware();
 
   // Время и погода: заставка показывает текущий этап, паузы по 1 с дают его прочитать
-  update_screen_statusf("Синхронизация времени...\nIP: %s\n\n\nv. %s", ip.c_str(), BUILD_VERSION);
+  update_screen_statusf("%s\nIP: %s\n\n\nv. %s", tr(L_scr_time_sync), ip.c_str(), BUILD_VERSION);
   sync_system_time();
   delay_ms(1000);
 
-  update_screen_statusf("Обновление погоды...\nIP: %s\n\n\nv. %s", ip.c_str(), BUILD_VERSION);
+  update_screen_statusf("%s\nIP: %s\n\n\nv. %s", tr(L_scr_weather), ip.c_str(), BUILD_VERSION);
   // Во время заставки запрос выполняется прямо здесь: часов на экране еще нет
   s_weather_requested = false;
   refresh_weather();
@@ -166,7 +167,7 @@ static void start_online_mode() {
   update_alert_icon();
   update_ui_elements(true); // Экран заполняется до снятия заставки
 
-  update_screen_statusf("Система готова!\nIP: %s\n\n\nv. %s", ip.c_str(), BUILD_VERSION);
+  update_screen_statusf("%s\nIP: %s\n\n\nv. %s", tr(L_scr_ready), ip.c_str(), BUILD_VERSION);
   delay_ms(2000); // Сообщение остается на экране 2 с
   if (!s_paused) // Обновление прошивки могло начаться во время заставки
     hide_status_layer();
@@ -233,7 +234,7 @@ static void handle_config_mode() {
   // Время истекло: сообщение на 2 с и перезагрузка
   if (elapsed >= CONFIG_TIMEOUT) {
     ESP_LOGW(TAG, "Config mode timeout. Restarting...");
-    update_screen_status("Время вышло!\nПерезагрузка...");
+    update_screen_statusf("%s\n%s", tr(L_scr_timeout), tr(L_scr_restarting));
     delay_ms(2000);
     esp_restart();
   }
@@ -242,8 +243,9 @@ static void handle_config_mode() {
     last_display = millis();
     unsigned remaining = (CONFIG_TIMEOUT - elapsed) / 1000; // Осталось секунд
     // Название и пароль точки доступа нужны, чтобы подключиться к часам с телефона
-    update_screen_statusf("НАСТРОЙКА\nСеть: %s\nПароль: %s\nIP: 192.168.4.1\n\nПерезагрузка через\n%u:%02u",
-                          wifi_get_ap_name(), wifi_get_ap_password(), remaining / 60, remaining % 60);
+    update_screen_statusf("%s\n%s: %s\n%s: %s\nIP: 192.168.4.1\n\n%s\n%u:%02u", tr(L_scr_setup), tr(L_scr_network),
+                          wifi_get_ap_name(), tr(L_scr_password), wifi_get_ap_password(), tr(L_scr_restart_in),
+                          remaining / 60, remaining % 60);
   }
   handle_config_reconnect();
 }
@@ -307,7 +309,7 @@ static void main_loop() {
 static bool wait_for_wifi() {
   static const char *const dots[] = {"", ".", "..", "..."}; // Анимация ожидания
   for (int i = 0; i < 30 && !wifi_is_connected(); i++) {
-    update_screen_statusf("Подключение к\n%s%s\n\n\nv. %s", settings.ssid, dots[i % 4], BUILD_VERSION);
+    update_screen_statusf("%s\n%s%s\n\n\nv. %s", tr(L_scr_connecting), settings.ssid, dots[i % 4], BUILD_VERSION);
     delay_ms(500);
   }
   return wifi_is_connected();
@@ -324,9 +326,10 @@ extern "C" void app_main() {
   xTaskCreatePinnedToCore(weather_task, "weather", 8192, nullptr, 1, &s_weather_task, 1);
   https_init(); // До первого запроса погоды и тревог
   settings_load(); // До дисплея: из настроек берется яркость
+  lang_load(); // Язык веб-страницы и экрана
   web_auth_init(); // Пароль страницы, сбрасывается после прошивки по USB
   display_init(settings.day_brightness);
-  update_screen_statusf("Инициализация...\n\n\nv. %s", BUILD_VERSION);
+  update_screen_statusf("%s\n\n\nv. %s", tr(L_scr_init), BUILD_VERSION);
   {
     AppLock lock;
     ui_init(); // Основной экран создается под служебным слоем
@@ -337,16 +340,16 @@ extern "C" void app_main() {
   // Выбор режима: без настроек Wi-Fi часы открывают точку доступа
   if (settings.ssid[0] == '\0') {
     ESP_LOGI(TAG, "No WiFi settings found. Starting access point");
-    update_screen_statusf("Настройки не найдены\nЗапуск точки доступа...\n\n\nv. %s", BUILD_VERSION);
+    update_screen_statusf("%s\n%s\n\n\nv. %s", tr(L_scr_no_settings), tr(L_scr_ap_start), BUILD_VERSION);
     delay_ms(2000);
     start_config_mode();
   } else {
-    update_screen_statusf("Поиск сети...\n\n\nv. %s", BUILD_VERSION);
+    update_screen_statusf("%s\n\n\nv. %s", tr(L_scr_searching), BUILD_VERSION);
     wifi_start_sta(settings.ssid, settings.password);
     if (wait_for_wifi()) {
       start_online_mode();
     } else {
-      update_screen_statusf("Ошибка WiFi!\nРежим настройки...\n\nv. %s", BUILD_VERSION);
+      update_screen_statusf("%s\n%s\n\nv. %s", tr(L_scr_wifi_error), tr(L_scr_setup_mode), BUILD_VERSION);
       delay_ms(2000);
       start_config_mode();
     }

@@ -2,6 +2,7 @@
  * @file clock_ui.cpp
  * @brief Содержимое основного экрана: время, дата, погода, индикатор сети, яркость.
  */
+#include "lang.h"             // Тексты на выбранном языке
 #include "clock_ui.h"
 #include <string.h>           // Длина строки даты
 #include "alert_icons.h"      // Значки тревоги
@@ -19,8 +20,8 @@
 
 static const char *TAG = "CLOCK"; // Метка сообщений в Serial
 
-// Локализация: tm_wday считает дни с воскресенья
-static const char *const days_ru[] = {"ВС", "ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ"};
+// Названия дней на выбранном языке: tm_wday считает дни с воскресенья
+static const lang_key_t DAY_KEYS[] = {L_day_0, L_day_1, L_day_2, L_day_3, L_day_4, L_day_5, L_day_6};
 
 // Состояние погоды (доступ под app_lock)
 static ProviderOM s_provider;             // Провайдер погоды
@@ -142,6 +143,14 @@ static void draw_weather_values() {
 void update_ui_elements(bool force) {
   static int last_drawn_min = -1; // Последняя выведенная минута
   static int last_drawn_day = -1; // Последний выведенный день месяца
+  static const char *last_lang = nullptr; // Язык, на котором выведен день недели
+
+  // Язык сменили на веб-странице: день недели выводится заново
+  if (last_lang != lang_code()) {
+    last_lang = lang_code();
+    last_drawn_day = -1;
+    force = true;
+  }
   AppLock lock;
 
   struct tm now; // Текущее местное время
@@ -167,7 +176,7 @@ void update_ui_elements(bool force) {
     strftime(text, sizeof(text), "%d.%m.%Y", &now);
     lv_label_set_text(ui_uiLabelDate1, text);
     place_alert_icon(text); // Ширина даты меняется, значок переставляется вместе с ней
-    lv_label_set_text(ui_uiLabelDay1, days_ru[now.tm_wday]);
+    lv_label_set_text(ui_uiLabelDay1, tr(DAY_KEYS[now.tm_wday]));
     last_drawn_day = now.tm_mday;
     // Перерисовка всего экрана нужна только при смене даты
     lv_obj_invalidate(lv_scr_act());

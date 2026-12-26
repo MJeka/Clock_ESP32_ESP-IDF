@@ -1,0 +1,156 @@
+# English. This is the main file: it defines the list of strings.
+# A string missing in another language is taken from here.
+# Format: key=text. Lines starting with # are comments. The character "<" is not allowed.
+lang_name=English
+
+# --- Common ---
+title=Clock
+password=Password
+
+# --- Login page ---
+login_button=LOG IN
+login_wrong=Wrong password
+login_new=Password saved. Enter it to log in
+login_hint=A forgotten password is reset by flashing the clock over USB
+
+# --- Messages and alert banner ---
+saved=Settings saved
+pass_mismatch=The passwords do not match. The password was not changed
+alert_title=Air raid alert
+
+# --- Top card ---
+signal=signal:
+q_excellent=excellent
+q_good=good
+q_fair=fair
+q_weak=weak
+wifi_off=Wi-Fi not connected
+weather_at=Weather updated at
+
+# --- Clock settings ---
+clock_title=Clock
+city=City
+city_placeholder=Start typing the name
+city_hint=The city can only be picked from the list
+day_brightness=Day brightness
+night_brightness=Night brightness
+night_mode=Night mode
+from=from
+to=to
+
+# --- Air raid alert settings ---
+alert_icon=Icon on the screen
+token=alerts.in.ua token
+token_missing=Not set
+token_keep=(empty = keep current)
+save=SAVE
+
+# --- Wi-Fi ---
+refresh=Refresh
+ssid_label=Network name (pick above or type)
+ssid_placeholder=Network name (SSID)
+connect=CONNECT
+connect_hint=The clock will restart and connect to the selected network
+
+# --- Page password ---
+pp_title=Page password
+pp_set=set
+pp_none=none
+pp_new=New password (4–32 characters: Latin letters, digits, symbols)
+pp_repeat=Repeat the password
+pp_change_button=CHANGE PASSWORD
+pp_set_button=SET PASSWORD
+pp_empty_hint=To remove the password, save with both fields empty.
+pp_usb_hint=The password is reset by flashing the clock over USB
+pp_remove=Remove password
+pp_remove_ask=Remove the password from the page?
+
+# --- Maintenance ---
+maint=Maintenance
+reboot=RESTART THE CLOCK
+reboot_ask=Restart the clock?
+wifi_reset=Reset Wi-Fi
+wifi_reset_ask=Reset the Wi-Fi settings?
+full_reset=Full reset (factory settings)
+full_reset_ask=WARNING! This erases ALL settings (Wi-Fi, city, brightness, token, language). Continue?
+
+# --- Service information ---
+info=Service information
+wmo=Weather code (WMO)
+updated=Updated
+alert_line=Air raid alert
+firmware=Firmware version
+
+# --- Alert state ---
+al_off=disabled (no token)
+al_no_city=the city is not in the database
+al_rejected=the service rejected the token
+al_no_data=no data
+al_none=none
+al_yellow=yellow level
+al_yellow_drones=yellow level, drones
+al_yellow_missiles=yellow level, missiles or aircraft
+al_red=red level
+al_red_drones=red level, drones
+al_red_missiles=red level, missiles or aircraft
+
+# --- Texts used by the page script ---
+js_pick_city=Pick a city from the list below the field (or clear the field to keep the current one)
+js_mismatch=The passwords do not match. Nothing was changed
+js_enter_both=Enter the new password in both fields
+js_show=show
+js_hide=hide
+js_connected=connected
+js_found=Networks found
+js_not_found=No networks found
+js_searching=Searching for networks...
+js_timeout=The search did not finish. Press "Refresh"
+js_no_answer=The clock is not responding. Press "Refresh"
+js_no_answer_short=The clock is not responding
+
+# --- Server answers ---
+msg_rebooting=OK. Restarting...
+msg_wifi_reset=Wi-Fi settings erased. Restarting...
+msg_full_reset=All settings erased. Restarting...
+err_form_large=The form is too large
+err_incomplete=The request is incomplete
+err_ssid=Invalid length of the network name or password
+err_save=The settings were not saved
+err_token=Invalid alerts.in.ua token
+err_pass_remove=The password was not removed
+err_pass_rule=Password: 4–32 Latin letters, digits or symbols
+err_pass_save=The password was not saved
+
+# --- Clock screen (days: two letters) ---
+day_0=SU
+day_1=MO
+day_2=TU
+day_3=WE
+day_4=TH
+day_5=FR
+day_6=SA
+scr_connected=Network connected!
+scr_time_sync=Syncing time...
+scr_weather=Updating weather...
+scr_ready=System ready!
+scr_timeout=Time is up!
+scr_restarting=Restarting...
+scr_setup=SETUP
+scr_network=Network
+scr_password=Password
+scr_restart_in=Restarting in
+scr_connecting=Connecting to
+scr_init=Starting up...
+scr_no_settings=No settings found
+scr_ap_start=Starting access point...
+scr_searching=Looking for the network...
+scr_wifi_error=Wi-Fi error!
+scr_setup_mode=Setup mode...
+scr_saved=Settings saved
+scr_ota_init=Start failed
+scr_ota_recv=Receive error
+scr_ota_write=Write error
+scr_ota_finish=Finish failed
+scr_ota_progress=Updating firmware...
+scr_ota_start=Updating...
+scr_ota_done=Done!

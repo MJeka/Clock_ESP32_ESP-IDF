@@ -3,6 +3,7 @@
  * @brief Фоновый опрос сервиса воздушных тревог alerts.in.ua.
  */
 #include "alerts.h"
+#include "lang.h"   // Тексты на выбранном языке
 #include "app_control.h"       // Пауза на время обновления прошивки
 #include "display.h"           // Защита настроек
 #include "esp_log.h"           // Вывод в Serial
@@ -158,21 +159,20 @@ const char *alerts_describe(const alerts_info_t &info) {
   // Сначала причины, по которым сведений нет
   switch (info.state) {
   case ALERTS_OFF:
-    return "отключена (нет токена)";
+    return tr(L_al_off);
   case ALERTS_NO_REGION:
-    return "города нет в базе";
+    return tr(L_al_no_city);
   case ALERTS_REJECTED:
-    return "сервис не принял токен";
+    return tr(L_al_rejected);
   case ALERTS_NO_DATA:
-    return "нет данных";
+    return tr(L_al_no_data);
   default:
     break; // ALERTS_OK: данные есть, описываем тревогу
   }
   if (info.level == ALERT_NONE)
-    return "нет";
+    return tr(L_al_none);
   // Строка - уровень (желтый, красный), столбец - вид угрозы (не указан, дроны, ракеты)
-  static const char *const TEXTS[2][3] = {
-      {"желтый уровень", "желтый уровень, дроны", "желтый уровень, ракеты или авиация"},
-      {"красный уровень", "красный уровень, дроны", "красный уровень, ракеты или авиация"}};
-  return TEXTS[info.level == ALERT_RED][info.threat];
+  static const lang_key_t TEXTS[2][3] = {{L_al_yellow, L_al_yellow_drones, L_al_yellow_missiles},
+                                         {L_al_red, L_al_red_drones, L_al_red_missiles}};
+  return tr(TEXTS[info.level == ALERT_RED][info.threat]);
 }

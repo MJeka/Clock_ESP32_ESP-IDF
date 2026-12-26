@@ -12,6 +12,7 @@
 #include "esp_system.h"        // Перезагрузка
 #include "freertos/FreeRTOS.h" // Ядро FreeRTOS
 #include "freertos/task.h"     // Паузы
+#include "lang.h"              // Тексты на выбранном языке
 #include "ota_manager.h"       // Прием прошивки
 #include "settings_manager.h"  // Настройки
 #include "web_auth.h"          // Пароль страницы
@@ -23,10 +24,17 @@
 static const char *TAG = "HTTP";          // Метка сообщений в Serial
 static const size_t MAX_FORM_SIZE = 4096; // Предел тела формы: 4 КБ
 
+/** @brief Отправляет текст на выбранном языке (UTF-8) с заданным статусом. */
+static esp_err_t send_text(httpd_req_t *req, const char *status, lang_key_t key) {
+  httpd_resp_set_status(req, status);
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  return httpd_resp_sendstr(req, tr(key));
+}
+
 /** @brief Читает тело формы. При ошибке сам отправляет ответ. */
 static bool read_form(httpd_req_t *req, std::string &body) {
   if (req->content_len > MAX_FORM_SIZE) {
-    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Form is too large");
+    send_text(req, "400 Bad Request", L_err_form_large);
     return false;
   }
   body.resize(req->content_len); // Место под все тело сразу
@@ -35,7 +43,7 @@ static bool read_form(httpd_req_t *req, std::string &body) {
     // Принято байт, 0 и меньше - соединение прервано
     int length = httpd_req_recv(req, &body[received], body.size() - received);
     if (length <= 0) {
-      httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "Request is incomplete");
+      send_text(req, "408 Request Timeout", L_err_incomplete);
       return false;
     }
     received += (size_t)length;
@@ -51,8 +59,8 @@ static esp_err_t redirect(httpd_req_t *req, const char *status, const char *loca
 }
 
 /** @brief Отправляет ответ и через секунду перезагружает устройство. */
-static esp_err_t respond_and_restart(httpd_req_t *req, const char *text) {
-  httpd_resp_sendstr(req, text); // Ответ уходит до отключения Wi-Fi
+static esp_err_t respond_and_restart(httpd_req_t *req, lang_key_t key) {
+  send_text(req, "200 OK", key); // Ответ уходит до отключения Wi-Fi
   vTaskDelay(pdMS_TO_TICKS(1000));
   esp_restart();
   return ESP_OK;
@@ -112,7 +120,8 @@ static esp_err_t handle_status(httpd_req_t *req) {
 
   std::string json = "{\"level\":" + std::to_string(level) + ",\"alert\":\"" + json_escape(alerts_describe(alerts)) +
                      "\",\"wmo\":" + std::to_string(get_weather_code()) + ",\"updated\":\"" +
-                     json_escape(get_weather_update_time()) + "\"}";
+                     json_escape(get_weather_update_time()) + "\",\"lang\":\"" +
+                     json_escape(lang_code()) + "\"}"; // lang: открытая вкладка замечает смену языка
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store"); // Браузер не должен брать старые значения
   return httpd_resp_send(req, json.c_str(), json.size());
@@ -130,18 +139,17 @@ static esp_err_t handle_save_wifi(httpd_req_t *req) {
 
   // Пределы стандарта: имя 1-32 байта, пароль до 63 символов
   if (ssid.empty() || ssid.size() >= sizeof(settings.ssid) || password.size() >= sizeof(settings.password)) {
-    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Wrong SSID or password length");
+    send_text(req, "400 Bad Request", L_err_ssid);
     return ESP_FAIL;
   }
   if (!settings_save_wifi(ssid.c_str(), password.c_str())) {
-    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Settings were not saved");
+    send_text(req, "500 Internal Server Error", L_err_save);
     return ESP_FAIL;
   }
 
   app_set_paused(true); // Отсчет режима настройки не должен перекрыть сообщение
-  update_screen_status("Настройки сохранены\nПерезагрузка...");
-  httpd_resp_set_type(req, "text/html");
-  return respond_and_restart(req, "OK. Rebooting...");
+  update_screen_statusf("%s\n%s", tr(L_scr_saved), tr(L_scr_restarting));
+  return respond_and_restart(req, L_msg_rebooting);
 }
 
 /** @brief Сохраняет яркость, ночной режим, город и параметры тревоги (POST /save_settings). */
@@ -156,7 +164,7 @@ static esp_err_t handle_save_settings(httpd_req_t *req) {
   form_get(body, "al_token", token);
   token = trim(token);
   if (!token.empty() && !is_token_valid(token, sizeof(settings.alerts_token) - 1)) {
-    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Wrong alerts.in.ua token");
+    send_text(req, "400 Bad Request", L_err_token);
     return ESP_FAIL;
   }
 
@@ -190,7 +198,7 @@ static esp_err_t handle_save_settings(httpd_req_t *req) {
     check_brightness(); // Новая яркость применяется сразу
   }
   if (!saved) {
-    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Settings were not saved");
+    send_text(req, "500 Internal Server Error", L_err_save);
     return ESP_FAIL;
   }
 
@@ -203,17 +211,17 @@ static esp_err_t handle_save_settings(httpd_req_t *req) {
 /** @brief Удаляет настройки Wi-Fi (POST /reset). */
 static esp_err_t handle_reset(httpd_req_t *req) {
   settings_clear_wifi();
-  return respond_and_restart(req, "Reset WiFi OK");
+  return respond_and_restart(req, L_msg_wifi_reset);
 }
 
 /** @brief Удаляет все настройки (POST /full_reset). */
 static esp_err_t handle_full_reset(httpd_req_t *req) {
   settings_clear_all();
-  return respond_and_restart(req, "Full Reset OK");
+  return respond_and_restart(req, L_msg_full_reset);
 }
 
 /** @brief Перезагружает устройство (POST /reboot). */
-static esp_err_t handle_reboot(httpd_req_t *req) { return respond_and_restart(req, "Rebooting..."); }
+static esp_err_t handle_reboot(httpd_req_t *req) { return respond_and_restart(req, L_msg_rebooting); }
 
 /** @brief Задает, меняет или убирает (два пустых поля) пароль страницы (POST /save_password). */
 static esp_err_t handle_save_password(httpd_req_t *req) {
@@ -226,17 +234,17 @@ static esp_err_t handle_save_password(httpd_req_t *req) {
     return redirect(req, "303 See Other", "/?pass=mismatch");
   if (password.empty()) { // Оба поля пустые: убрать пароль
     if (!web_auth_clear()) {
-      httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Password was not removed");
+      send_text(req, "500 Internal Server Error", L_err_pass_remove);
       return ESP_FAIL;
     }
     return redirect(req, "303 See Other", "/?saved=1");
   }
   if (!web_auth_is_valid_password(password)) {
-    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Password: 4-32 ASCII characters");
+    send_text(req, "400 Bad Request", L_err_pass_rule);
     return ESP_FAIL;
   }
   if (!web_auth_set_password(password)) {
-    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Password was not saved");
+    send_text(req, "500 Internal Server Error", L_err_pass_save);
     return ESP_FAIL;
   }
   // Cookie с прежним ключом больше не действует: откроется страница входа
@@ -246,10 +254,20 @@ static esp_err_t handle_save_password(httpd_req_t *req) {
 /** @brief Убирает пароль страницы (POST /remove_password). */
 static esp_err_t handle_remove_password(httpd_req_t *req) {
   if (!web_auth_clear()) {
-    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Password was not removed");
+    send_text(req, "500 Internal Server Error", L_err_pass_remove);
     return ESP_FAIL;
   }
   return redirect(req, "303 See Other", "/?saved=1");
+}
+
+/** @brief Выбирает язык веб-страницы и экрана (POST /set_language). */
+static esp_err_t handle_set_language(httpd_req_t *req) {
+  std::string body, code; // Тело формы и код языка
+  if (!read_form(req, body))
+    return ESP_FAIL;
+  form_get(body, "code", code);
+  lang_set(code); // Неизвестный код ничего не меняет
+  return redirect(req, "303 See Other", "/");
 }
 
 /** @brief Отправляет страницу входа. */
@@ -323,6 +341,7 @@ bool http_server_start() {
       {"/reboot", HTTP_POST, with_password<handle_reboot>, nullptr},
       {"/save_password", HTTP_POST, with_password<handle_save_password>, nullptr},
       {"/remove_password", HTTP_POST, with_password<handle_remove_password>, nullptr},
+      {"/set_language", HTTP_POST, with_password<handle_set_language>, nullptr},
       {"/login", HTTP_POST, handle_login, nullptr}, // Сам вход открыт всегда
       // Обновление защищено своим паролем OTA, пароль страницы здесь не нужен
       {"/ota", HTTP_POST, ota_post_handler, nullptr},

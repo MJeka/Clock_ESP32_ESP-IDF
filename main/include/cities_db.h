@@ -98,4 +98,26 @@ inline std::string getCityJson(int index) {
   return json + "}";
 }
 
+/**
+ * @brief Название города на языке веб-страницы.
+ * @param name Название из настроек (на любом из трех языков базы).
+ * @param lang Код языка страницы: "ru" и "uk" - свои названия, остальные - английское.
+ * @return Название из базы или name, если такого города в базе нет.
+ */
+inline std::string city_localized(const std::string &name, const char *lang) {
+  const int wanted = strcmp(lang, "ru") == 0 ? 0 : strcmp(lang, "uk") == 0 ? 1 : 2; // Номер поля с названием
+  for (int i = 0; i < CITIES_COUNT; i++) {
+    const char *value = CITIES_DATABASE[i]; // Начало текущего поля
+    std::string names[3];                   // Названия на трех языках
+    for (std::string &field : names) {
+      size_t length = strcspn(value, "|"); // Длина поля до разделителя
+      field.assign(value, length);
+      value += length + 1;
+    }
+    if (name == names[0] || name == names[1] || name == names[2])
+      return names[wanted];
+  }
+  return name;
+}
+
 #endif // CITIES_DB_H
