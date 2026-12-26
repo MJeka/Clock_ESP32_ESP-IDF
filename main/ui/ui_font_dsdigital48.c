@@ -2,8 +2,8 @@
  * Size: 48 px
  * Bpp: 4
  * Opts: --bpp 4 --size 48 --font
- * /Users/jeka/Documents/Arduino/Clock_ESP32/assets/7fonts.ru_DS-DIGIB.TTF -o
- * /Users/jeka/Documents/Arduino/Clock_ESP32/assets/ui_font_dsdigital48.c
+ * ../assets/7fonts.ru_DS-DIGIB.TTF -o
+ * ../assets/ui_font_dsdigital48.c
  *--format lvgl -r 0x20-0x7f --no-compress --no-prefilter
  ******************************************************************************/
 

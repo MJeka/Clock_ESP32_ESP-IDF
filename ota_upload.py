@@ -7,8 +7,10 @@
   python3 ota_upload.py --from-arduino    на часах еще Arduino-версия
   python3 ota_upload.py --file FILE.bin   другой файл, например firmware.bin
                                           Arduino-версии для возврата к ней
+  python3 ota_upload.py --password OLD    на часах еще другой пароль (после смены)
 
-Пароль и имя часов берутся из main/include/secrets.h.
+Пароль и имя часов берутся из main/include/secrets.h. Если OTA_PASSWORD там
+не задан, используется стандартный пароль (тот же, что в прошивке).
 """
 import argparse    # Параметры командной строки
 import http.client # Передача файла по HTTP
@@ -27,11 +29,15 @@ MAX_SIZE = 0x330000    # Размер раздела прошивки, байт 
 IMAGE_MAGIC = 0xE9     # Первый байт прошивки ESP32
 CHUNK_SIZE = 4096      # Часть файла, байт
 TIMEOUT = 30           # Ожидание ответа часов, секунд
+DEFAULT_PASSWORD = "clockota"  # Стандартный пароль OTA, как OTA_DEFAULT_PASSWORD в ota_manager.h
 
 
-def read_secret(name, text):
-    # Возвращает строковое значение #define из secrets.h
+def read_secret(name, text, default=None):
+    # Возвращает строковое значение #define из secrets.h. Если его там нет или
+    # оно пустое, возвращает default, а без default завершает работу с ошибкой
     match = re.search(r'^\s*#define\s+' + name + r'\s+"([^"]*)"', text, re.MULTILINE)
+    if default is not None and not (match and match.group(1)):
+        return default
     if not match:
         sys.exit(f"[OTA] {name} not found in {SECRETS_PATH}")
     return match.group(1)
@@ -90,6 +96,7 @@ def main():
     parser.add_argument("--host", default=read_secret("OTA_HOSTNAME", secrets) + ".local", help="clock IP address or name")
     parser.add_argument("--file", default=FIRMWARE_PATH, help="firmware .bin file")
     parser.add_argument("--from-arduino", action="store_true", help="the clock still runs the Arduino firmware")
+    parser.add_argument("--password", help="password the clock expects now, if it differs from secrets.h")
     args = parser.parse_args()
 
     # Проверка файла до отправки
@@ -103,7 +110,9 @@ def main():
     # Способ передачи зависит от прошивки, которая сейчас на часах
     print(f"[OTA] {args.file} -> {args.host}")
     upload = upload_arduino if args.from_arduino else upload_http
-    sys.exit(upload(args.host, args.file, read_secret("OTA_PASSWORD", secrets)))
+    # Часы проверяют пароль своей текущей прошивки: после смены он задается вручную
+    password = args.password or read_secret("OTA_PASSWORD", secrets, DEFAULT_PASSWORD)
+    sys.exit(upload(args.host, args.file, password))
 
 
 if __name__ == "__main__":

@@ -8,6 +8,12 @@
 #include "esp_http_server.h" // Прием файла прошивки
 
 /**
+ * @brief Стандартный пароль обновления по воздуху. Действует, если в secrets.h
+ * не задан OTA_PASSWORD. То же значение записано в ota_upload.py.
+ */
+#define OTA_DEFAULT_PASSWORD "clockota"
+
+/**
  * @brief Обработчик POST /ota: проверяет пароль и записывает прошивку.
  * Тело запроса - файл .bin, пароль передается в заголовке x-ota-password.
  * @param req Запрос, полученный веб-сервером.

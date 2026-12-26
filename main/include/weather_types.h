@@ -1,3 +1,7 @@
+/**
+ * @file weather_types.h
+ * @brief Общая структура данных о погоде, не зависящая от сервиса.
+ */
 #ifndef WEATHER_TYPES_H
 #define WEATHER_TYPES_H
 

@@ -43,14 +43,14 @@ void wifi_stop_ap();
 /** @brief Имя точки доступа. */
 const char *wifi_get_ap_name();
 
+/** @brief Пароль точки доступа: "clock" и те же четыре знака, что в конце ее имени. */
+const char *wifi_get_ap_password();
+
 /** @brief Количество клиентов, подключенных к точке доступа. */
 int wifi_ap_client_count();
 
 /** @brief Запускает фоновый поиск сетей. */
 void wifi_scan_start();
-
-/** @brief Состояние поиска: WIFI_SCAN_IDLE, WIFI_SCAN_RUNNING или число сетей. */
-int wifi_scan_status();
 
 /**
  * @brief Собирает список найденных сетей для веб-страницы.

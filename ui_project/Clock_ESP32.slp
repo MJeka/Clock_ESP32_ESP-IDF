@@ -1,6 +1,6 @@
 {
-    "uiExportFolderPath": "/Users/jeka/SynologyDrive/ESP_STM_Arduino/ESP/Clock_ESP32_ESP-IDF/main/ui",
-    "projectExportFolderPath": "/Users/jeka/SynologyDrive/ESP_STM_Arduino/ESP/Clock_ESP32_ESP-IDF/ui_project",
+    "uiExportFolderPath": "../main/ui",
+    "projectExportFolderPath": "../ui_project",
     "drive_stdio": "-",
     "drive_stdio_path": "",
     "drive_posix": "-",

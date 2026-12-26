@@ -32,6 +32,10 @@ static std::atomic<int> s_scan_state{WIFI_SCAN_IDLE}; // Состояние по
 static std::vector<wifi_ap_record_t> s_networks;  // Результат последнего поиска
 static SemaphoreHandle_t s_networks_mutex = nullptr; // Защита s_networks
 static char s_ap_name[24] = "";                   // ESP-CLOCK-XXXX
+// Начало пароля точки доступа. Весь пароль: это слово и те же XXXX, что в имени сети.
+// Защита простая (от случайных людей): пароль описан в README. WPA2 требует не меньше 8 символов
+static const char AP_PASSWORD_PREFIX[] = "clock";
+static char s_ap_password[16] = "";               // clockXXXX, 9 символов
 
 /** @brief Начинает одну попытку подключения, если она еще не выполняется. */
 static void start_connect() {
@@ -123,6 +127,8 @@ void wifi_init() {
   uint8_t mac[6]; // MAC-адрес, 6 байт
   ESP_ERROR_CHECK(esp_efuse_mac_get_default(mac));
   snprintf(s_ap_name, sizeof(s_ap_name), "ESP-CLOCK-%02X%02X", mac[5], mac[4]);
+  // Пароль заканчивается так же, как имя: его легко прочитать с экрана или вывести из имени сети
+  snprintf(s_ap_password, sizeof(s_ap_password), "%s%02X%02X", AP_PASSWORD_PREFIX, mac[5], mac[4]);
 
   // Сетевой стек и интерфейсы клиента и точки доступа
   ESP_ERROR_CHECK(esp_netif_init());
@@ -189,7 +195,8 @@ void wifi_start_ap() {
   strlcpy((char *)config.ap.ssid, s_ap_name, sizeof(config.ap.ssid));
   config.ap.ssid_len = strlen(s_ap_name);
   config.ap.max_connection = 4; // Одновременно до 4 клиентов
-  config.ap.authmode = WIFI_AUTH_OPEN; // Без пароля: сеть нужна только для настройки
+  strlcpy((char *)config.ap.password, s_ap_password, sizeof(config.ap.password));
+  config.ap.authmode = WIFI_AUTH_WPA2_PSK; // Вход в сеть настройки по паролю
 
   // Сброс прежнего состояния: подключение и поиск начнутся заново
   s_fast_retries = 0;
@@ -215,6 +222,9 @@ void wifi_stop_ap() {
 /** @brief Возвращает имя точки доступа. */
 const char *wifi_get_ap_name() { return s_ap_name; }
 
+/** @brief Возвращает пароль точки доступа. */
+const char *wifi_get_ap_password() { return s_ap_password; }
+
 /** @brief Считает клиентов точки доступа. */
 int wifi_ap_client_count() {
   wifi_sta_list_t clients = {}; // Список подключенных устройств
@@ -232,9 +242,6 @@ void wifi_scan_start() {
     ESP_LOGW(TAG, "Scan failed to start: %s", esp_err_to_name(err));
   }
 }
-
-/** @brief Возвращает состояние поиска или число сетей. */
-int wifi_scan_status() { return s_scan_state; }
 
 /** @brief Собирает список сетей для веб-страницы в JSON. */
 std::string wifi_get_networks_json() {

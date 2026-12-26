@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 128 px
  * Bpp: 4
- * Opts: --bpp 4 --size 128 --font /Users/jeka/Documents/Arduino/Clock_ESP32/assets/7fonts.ru_DS-DIGIB.TTF -o /Users/jeka/Documents/Arduino/Clock_ESP32/assets/ui_font_dsdigital128.c --format lvgl -r 0x20-0x7f --no-compress --no-prefilter
+ * Opts: --bpp 4 --size 128 --font ../assets/7fonts.ru_DS-DIGIB.TTF -o ../assets/ui_font_dsdigital128.c --format lvgl -r 0x20-0x7f --no-compress --no-prefilter
  ******************************************************************************/
 
 #include "ui.h"

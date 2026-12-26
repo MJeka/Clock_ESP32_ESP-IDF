@@ -20,6 +20,7 @@ idf_component_register(
         "http_server.cpp"     # Веб-сервер и обработчики страниц
         "web_utils.cpp"       # Разбор форм и экранирование HTML
         "web_pages.cpp"       # Главная страница веб-интерфейса
+        "web_auth.cpp"        # Пароль веб-интерфейса
         "ota_manager.cpp"     # Обновление прошивки по воздуху
         "settings_manager.cpp" # Хранение настроек в NVS
         ${UI_SOURCES}
@@ -42,6 +43,7 @@ idf_component_register(
         lwip              # Сокеты TCP и UDP
         nvs_flash         # Хранение настроек
         app_update        # Запись новой прошивки
+        esp_partition     # Метка прошивки по USB в разделе otadata
 )
 
 # Версия прошивки, вычисленная в корневом CMakeLists.txt

@@ -14,6 +14,7 @@
 #include "freertos/task.h"     // Паузы
 #include "ota_manager.h"       // Прием прошивки
 #include "settings_manager.h"  // Настройки
+#include "web_auth.h"          // Пароль страницы
 #include "web_pages.h"         // Главная страница
 #include "web_utils.h"         // Разбор форм
 #include "wifi_manager.h"      // Поиск сетей
@@ -75,6 +76,8 @@ static esp_err_t handle_root(httpd_req_t *req) {
   state.rssi = wifi_get_rssi();
   state.setup_mode = app_is_config_mode();
   state.saved = strstr(req->uri, "saved=1") != nullptr; // Адрес после сохранения: /?saved=1
+  state.has_password = web_auth_is_enabled();
+  state.mismatch = strstr(req->uri, "pass=mismatch") != nullptr; // Поля нового пароля не совпали
 
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   PageWriter page(req);
@@ -212,29 +215,116 @@ static esp_err_t handle_full_reset(httpd_req_t *req) {
 /** @brief Перезагружает устройство (POST /reboot). */
 static esp_err_t handle_reboot(httpd_req_t *req) { return respond_and_restart(req, "Rebooting..."); }
 
-/** @brief Неизвестный адрес: перенаправление на страницу настройки (Captive Portal). */
+/** @brief Задает, меняет или убирает (два пустых поля) пароль страницы (POST /save_password). */
+static esp_err_t handle_save_password(httpd_req_t *req) {
+  std::string body, password, repeat; // Тело формы, пароль и его повтор
+  if (!read_form(req, body))
+    return ESP_FAIL;
+  form_get(body, "web_pass", password);
+  form_get(body, "web_pass2", repeat);
+  if (password != repeat) // Ничего не меняется, страница скажет об этом
+    return redirect(req, "303 See Other", "/?pass=mismatch");
+  if (password.empty()) { // Оба поля пустые: убрать пароль
+    if (!web_auth_clear()) {
+      httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Password was not removed");
+      return ESP_FAIL;
+    }
+    return redirect(req, "303 See Other", "/?saved=1");
+  }
+  if (!web_auth_is_valid_password(password)) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Password: 4-32 ASCII characters");
+    return ESP_FAIL;
+  }
+  if (!web_auth_set_password(password)) {
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Password was not saved");
+    return ESP_FAIL;
+  }
+  // Cookie с прежним ключом больше не действует: откроется страница входа
+  return redirect(req, "303 See Other", "/?new=1");
+}
+
+/** @brief Убирает пароль страницы (POST /remove_password). */
+static esp_err_t handle_remove_password(httpd_req_t *req) {
+  if (!web_auth_clear()) {
+    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Password was not removed");
+    return ESP_FAIL;
+  }
+  return redirect(req, "303 See Other", "/?saved=1");
+}
+
+/** @brief Отправляет страницу входа. */
+static esp_err_t send_login_page(httpd_req_t *req) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store"); // Кнопка "назад" не должна показывать старую страницу
+  PageWriter page(req);
+  write_login_page(page, strstr(req->uri, "wrong=1") != nullptr, strstr(req->uri, "new=1") != nullptr);
+  return page.finish();
+}
+
+/** @brief Проверяет пароль со страницы входа (POST /login). */
+static esp_err_t handle_login(httpd_req_t *req) {
+  std::string body, password; // Тело формы и введенный пароль
+  if (!read_form(req, body))
+    return ESP_FAIL;
+  form_get(body, "pass", password);
+  if (!web_auth_is_enabled() || web_auth_login(req, password))
+    return redirect(req, "303 See Other", "/");
+  vTaskDelay(pdMS_TO_TICKS(1000)); // Замедляет подбор пароля: 1 с на каждую ошибку
+  return redirect(req, "303 See Other", "/?wrong=1");
+}
+
+/**
+ * @brief Обертка обработчика: без входа он не вызывается.
+ * Вместо главной страницы отправляется страница входа, на команды - переход на нее,
+ * на запросы данных - ответ 401.
+ * @tparam Handler Обработчик, который вызывается при разрешенном доступе.
+ */
+template <esp_err_t (*Handler)(httpd_req_t *)> static esp_err_t with_password(httpd_req_t *req) {
+  if (web_auth_is_allowed(req))
+    return Handler(req);
+  if (req->method == HTTP_POST) {
+    std::string body; // Тело команды читается и отбрасывается, чтобы браузер получил ответ
+    if (!read_form(req, body))
+      return ESP_FAIL;
+    return redirect(req, "303 See Other", "/");
+  }
+  if (Handler == handle_root)
+    return send_login_page(req);
+  httpd_resp_set_status(req, "401 Unauthorized");
+  return httpd_resp_sendstr(req, "Login required");
+}
+
+/**
+ * @brief Неизвестный адрес: перенаправление на главную страницу.
+ * В режиме настройки - по IP точки доступа (Captive Portal), в домашней сети - на "/".
+ */
 static esp_err_t handle_not_found(httpd_req_t *req, httpd_err_code_t) {
-  return redirect(req, "302 Found", "http://192.168.4.1");
+  return redirect(req, "302 Found", app_is_config_mode() ? "http://192.168.4.1" : "/");
 }
 
 /** @brief Запускает сервер и назначает обработчики адресов. */
-void http_server_start() {
+bool http_server_start() {
   static httpd_handle_t server = nullptr; // Дескриптор запущенного сервера
   if (server != nullptr)
-    return; // Сервер уже работает
+    return true; // Сервер уже работает
 
   // Адреса страниц: путь, метод, обработчик, дополнительные данные (не нужны).
-  // Сброс и перезагрузка - только POST: простое открытие адреса их не запускает
+  // Сброс и перезагрузка - только POST: простое открытие адреса их не запускает.
+  // with_password: при заданном пароле страницы без него обработчик не вызывается
   static const httpd_uri_t routes[] = {
-      {"/", HTTP_GET, handle_root, nullptr},
-      {"/scan_trigger", HTTP_GET, handle_scan_trigger, nullptr},
-      {"/networks", HTTP_GET, handle_networks, nullptr},
-      {"/status", HTTP_GET, handle_status, nullptr},
-      {"/save", HTTP_POST, handle_save_wifi, nullptr},
-      {"/save_settings", HTTP_POST, handle_save_settings, nullptr},
-      {"/reset", HTTP_POST, handle_reset, nullptr},
-      {"/full_reset", HTTP_POST, handle_full_reset, nullptr},
-      {"/reboot", HTTP_POST, handle_reboot, nullptr},
+      {"/", HTTP_GET, with_password<handle_root>, nullptr},
+      {"/scan_trigger", HTTP_GET, with_password<handle_scan_trigger>, nullptr},
+      {"/networks", HTTP_GET, with_password<handle_networks>, nullptr},
+      {"/status", HTTP_GET, with_password<handle_status>, nullptr},
+      {"/save", HTTP_POST, with_password<handle_save_wifi>, nullptr},
+      {"/save_settings", HTTP_POST, with_password<handle_save_settings>, nullptr},
+      {"/reset", HTTP_POST, with_password<handle_reset>, nullptr},
+      {"/full_reset", HTTP_POST, with_password<handle_full_reset>, nullptr},
+      {"/reboot", HTTP_POST, with_password<handle_reboot>, nullptr},
+      {"/save_password", HTTP_POST, with_password<handle_save_password>, nullptr},
+      {"/remove_password", HTTP_POST, with_password<handle_remove_password>, nullptr},
+      {"/login", HTTP_POST, handle_login, nullptr}, // Сам вход открыт всегда
+      // Обновление защищено своим паролем OTA, пароль страницы здесь не нужен
       {"/ota", HTTP_POST, ota_post_handler, nullptr},
   };
 
@@ -249,7 +339,7 @@ void http_server_start() {
   if (err != ESP_OK) {
     server = nullptr;
     ESP_LOGE(TAG, "Server start failed: %s", esp_err_to_name(err));
-    return;
+    return false;
   }
   // Обработчики страниц и перенаправление с неизвестных адресов
   for (const httpd_uri_t &route : routes)
@@ -257,4 +347,5 @@ void http_server_start() {
   httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, handle_not_found);
   httpd_register_err_handler(server, HTTPD_405_METHOD_NOT_ALLOWED, handle_not_found);
   ESP_LOGI(TAG, "Server started");
+  return true;
 }

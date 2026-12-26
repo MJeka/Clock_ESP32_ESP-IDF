@@ -10,7 +10,8 @@
 #include "esp_system.h"        // Перезагрузка
 #include "freertos/FreeRTOS.h" // Ядро FreeRTOS
 #include "freertos/task.h"     // Паузы
-#include "secrets.h"           // Пароль OTA
+#include "secrets.h"           // Свой пароль OTA, если задан
+#include "web_auth.h"          // Метка, сохраняющая пароль страницы
 #include <memory>              // Автоматическое освобождение буфера
 #include <string.h>            // strlen
 
@@ -18,18 +19,25 @@ static const char *TAG = "OTA";         // Метка сообщений в Seri
 static const size_t BUFFER_SIZE = 4096; // Часть прошивки: размер сектора Flash, байт
 static const int MAX_TIMEOUTS = 3;      // Допустимо ожиданий данных подряд
 
+// OTA_PASSWORD из secrets.h имеет приоритет, без него действует стандартный
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD OTA_DEFAULT_PASSWORD
+#endif
+
 /** @brief Проверяет пароль. Время проверки не зависит от числа совпавших символов. */
 static bool is_password_valid(httpd_req_t *req) {
   char password[65] = ""; // До 64 символов и завершающий ноль
   if (httpd_req_get_hdr_value_str(req, "x-ota-password", password, sizeof(password)) != ESP_OK)
     return false; // Заголовка нет или пароль слишком длинный
 
-  size_t length = strlen(OTA_PASSWORD); // Длина правильного пароля
+  // Пустой OTA_PASSWORD тоже означает стандартный: без пароля обновление не принимается
+  const char *expected = OTA_PASSWORD[0] != '\0' ? OTA_PASSWORD : OTA_DEFAULT_PASSWORD;
+  size_t length = strlen(expected); // Длина правильного пароля
   if (strlen(password) != length)
     return false;
   unsigned char difference = 0; // Останется 0 только при полном совпадении
   for (size_t i = 0; i < length; i++)
-    difference |= (unsigned char)(password[i] ^ OTA_PASSWORD[i]);
+    difference |= (unsigned char)(password[i] ^ expected[i]);
   return difference == 0;
 }
 
@@ -92,6 +100,7 @@ static esp_err_t receive_firmware(httpd_req_t *req, const char **error_text) {
 
   *error_text = "Сбой завершения";
   err = esp_ota_end(handle); // Проверка контрольной суммы
+  web_auth_mark_flash(); // Переключение сотрет один сектор otadata, метка останется в другом
   if (err == ESP_OK)
     err = esp_ota_set_boot_partition(partition); // Следующий запуск - с новой прошивки
   return err;

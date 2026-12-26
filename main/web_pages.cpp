@@ -219,7 +219,10 @@ static const char WEB_SCRIPT[] = R"=====(
   /* --- Автообновление тревоги и погоды ---
      Меняется только текст и видимость блоков: поля формы не трогаются */
   function updateStatus() {
-    fetch('/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()).then(d => {
+    fetch('/status', { cache: 'no-store' }).then(r => {
+      if (r.status === 401) location.reload();  /* Нужно войти заново: появится страница входа */
+      return r.ok ? r.json() : Promise.reject();
+    }).then(d => {
       alertLevel = d.level;
       $('alertText').textContent = d.alert;
       $('alertLine').textContent = d.alert;
@@ -235,6 +238,16 @@ static const char WEB_SCRIPT[] = R"=====(
   /* Раз в 30 с, пока вкладка видна, и сразу при возвращении на нее */
   setInterval(() => { if (!document.hidden) updateStatus(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) updateStatus(); });
+
+  /* --- Пароль страницы: два поля должны совпадать, два пустых - убрать пароль --- */
+  function checkPassword(hasPassword) {
+    const first = $('webPass').value;
+    if (first !== $('webPass2').value) { alert('Пароли не совпадают, ничего не изменено'); return false; }
+    if (first !== '') return true;
+    if (hasPassword) return confirm('Убрать пароль со страницы?');
+    alert('Введите новый пароль в оба поля');
+    return false;
+  }
 
   /* --- Пароль Wi-Fi --- */
   function togglePass() {
@@ -351,6 +364,8 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const pa
   // --- СООБЩЕНИЕ О СОХРАНЕНИИ ---
   if (state.saved)
     s += "<div class='ok'>✓ Настройки сохранены</div>";
+  if (state.mismatch)
+    s += "<div class='c red'>Пароли не совпали, пароль не изменен</div>";
 
   // --- АКТИВНАЯ ТРЕВОГА ---
   // Блок выводится всегда и скрыт, пока тревоги нет или значок выключен.
@@ -423,6 +438,22 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const pa
   s += "<button class='btn blue'>ПОДКЛЮЧИТЬ</button>";
   s += "<div class='hint'>Часы перезагрузятся и подключатся к выбранной сети</div></form></details>";
 
+  // --- ПАРОЛЬ СТРАНИЦЫ ---
+  s += std::string("<details class='c'><summary>Пароль страницы: ") + (state.has_password ? "задан" : "нет") + "</summary>";
+  s += std::string("<form action='/save_password' method='POST' onsubmit='return checkPassword(") +
+       (state.has_password ? "true" : "false") + ")'>";
+  s += "<label>Новый пароль (4–32 символа: латиница, цифры, знаки)</label>"
+       "<input class='f' type='password' name='web_pass' id='webPass' minlength='4' maxlength='32' "
+       "pattern='[ -~]+' autocomplete='new-password'>";
+  s += "<label>Повторите пароль</label>"
+       "<input class='f' type='password' id='webPass2' name='web_pass2' maxlength='32' autocomplete='new-password'>";
+  s += std::string("<button class='btn blue'>") + (state.has_password ? "СМЕНИТЬ ПАРОЛЬ" : "ЗАДАТЬ ПАРОЛЬ") + "</button>";
+  s += std::string("<div class='hint'>") + (state.has_password ? "Чтобы убрать пароль, сохраните оба поля пустыми. " : "") +
+       "Пароль сбрасывается после прошивки часов по USB</div></form>";
+  if (state.has_password)
+    write_action(s, "/remove_password", "danger", "Убрать пароль", "Убрать пароль со страницы?");
+  s += "</details>";
+
   // --- ОБСЛУЖИВАНИЕ ---
   s += "<details class='c'><summary>Обслуживание</summary>";
   write_action(s, "/reboot", "orange", "ПЕРЕЗАГРУЗИТЬ ЧАСЫ", "Перезагрузить часы?");
@@ -451,4 +482,22 @@ void write_index_page(PageWriter &s, const device_settings_t &settings, const pa
   s += "];";
   s += WEB_SCRIPT;
   s += "</script></body></html>";
+}
+
+/** @brief Страница входа: одно поле "Пароль". Настроек и сведений о часах на ней нет. */
+void write_login_page(PageWriter &s, bool wrong, bool changed) {
+  s += "<!DOCTYPE html><html lang='ru'><head><meta charset='UTF-8'><title>Часы</title>";
+  s += "<meta name='viewport' content='width=device-width, initial-scale=1.0'>";
+  s += WEB_STYLE;
+  s += "</head><body><div class='wrap' style='max-width:390px;columns:1'>";
+  if (wrong)
+    s += "<div class='c red'>Неверный пароль</div>";
+  if (changed)
+    s += "<div class='ok'>Пароль сохранен. Введите его для входа</div>";
+  s += "<form class='c' action='/login' method='POST'><h3>Часы</h3><label style='margin:0'>Пароль</label>";
+  s += "<input class='f' type='password' name='pass' required maxlength='32' autofocus autocomplete='current-password'>";
+  s += "<button class='btn blue'>ВОЙТИ</button>";
+  s += "<div class='hint'>Забытый пароль сбрасывается прошивкой часов по USB</div></form></div>";
+  // Убирает ?wrong=1 из адреса: при обновлении страницы сообщение не повторится
+  s += "<script>if (location.search) history.replaceState(null, '', '/');</script></body></html>";
 }

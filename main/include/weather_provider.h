@@ -1,3 +1,7 @@
+/**
+ * @file weather_provider.h
+ * @brief Интерфейс источника погоды.
+ */
 #ifndef WEATHER_PROVIDER_H
 #define WEATHER_PROVIDER_H
 

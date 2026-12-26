@@ -21,6 +21,7 @@
 #include "ota_manager.h"       // Подтверждение новой прошивки
 #include "secrets.h"           // Часовой пояс, NTP и сетевое имя
 #include "settings_manager.h"  // Настройки
+#include "web_auth.h"          // Пароль веб-интерфейса
 #include "ui.h"                // Интерфейс SquareLine Studio
 #include "wifi_manager.h"      // Wi-Fi
 #include <atomic>              // Флаги, общие для нескольких задач
@@ -47,10 +48,13 @@ static std::atomic<bool> s_config_mode{false};      // Активен режим
 static std::atomic<bool> s_running{false};          // Главный цикл запущен
 static std::atomic<bool> s_paused{false};           // Главный цикл приостановлен (OTA)
 static std::atomic<bool> s_weather_requested{false}; // Веб-сервер просит обновить погоду
+static std::atomic<bool> s_weather_busy{false};      // Задача погоды выполняет запрос
+static std::atomic<bool> s_weather_fresh{false};     // Есть новые данные, экран еще не перерисован
+static TaskHandle_t s_weather_task = nullptr;        // Фоновая задача запроса погоды
 static SemaphoreHandle_t s_weather_done = nullptr;  // Сигнал о выполнении запроса погоды
 
-static bool s_weather_ok = false;         // Успешен ли последний запрос погоды
-static uint32_t s_last_weather = 0;       // Время последнего запроса погоды
+static std::atomic<bool> s_weather_ok{false};     // Успешен ли последний запрос погоды
+static std::atomic<uint32_t> s_last_weather{0};   // Время последнего запроса погоды
 static uint32_t s_config_start = 0;       // Время запуска режима настройки
 static uint32_t s_last_reconnect = 0;     // Время последней попытки подключения
 
@@ -71,19 +75,34 @@ bool app_is_config_mode() { return s_config_mode; }
 
 /** @brief Передает запрос погоды главному циклу и ждет его выполнения. */
 void app_request_weather_update() {
-  s_weather_requested = true;
+  xSemaphoreTake(s_weather_done, 0); // Сброс сигнала от прошлого запроса
+  s_weather_requested = true;         // Только после сброса, иначе сигнал можно потерять
   // Во время заставки погода запрашивается и так, в режиме настройки ее получить нельзя
   if (s_running && !s_config_mode && wifi_is_connected()) {
-    xSemaphoreTake(s_weather_done, 0); // Сброс сигнала от прошлого запроса
     xSemaphoreTake(s_weather_done, pdMS_TO_TICKS(WEATHER_WAIT));
   }
 }
 
-/** @brief Запрашивает погоду, обновляет экран и запоминает результат. */
+/** @brief Запрашивает погоду и запоминает результат. Выполняется несколько секунд. */
 static void refresh_weather() {
-  s_weather_requested = false;     // Запрос веб-сервера принят
-  s_weather_ok = fetch_weather();  // От результата зависит время следующего запроса
+  s_weather_ok = fetch_weather(); // От результата зависит время следующего запроса
   s_last_weather = millis();
+}
+
+/**
+ * @brief Фоновая задача погоды: ждет команду главного цикла и выполняет запрос.
+ * Пока сервер погоды отвечает, главный цикл продолжает рисовать экран.
+ */
+static void weather_task(void *) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY); // Ожидание команды
+    refresh_weather();
+    s_weather_fresh = true; // Главный цикл перерисует значения
+    s_weather_busy = false;
+    // Если за время запроса веб-сервер попросил новый (сменился город), он ждет следующего
+    if (!s_weather_requested)
+      xSemaphoreGive(s_weather_done); // Веб-сервер может отправлять страницу
+  }
 }
 
 // =============================================================================
@@ -126,8 +145,10 @@ static void start_online_mode() {
   // Сетевые службы
   internet_check_start();
   start_mdns();
-  http_server_start();
-  ota_confirm_firmware(); // Сеть и веб-сервер работают: прошивку можно обновить снова
+  // Сеть и веб-сервер работают: прошивку можно обновить снова. Если сервер не
+  // запустился, прошивка не подтверждается и после перезагрузки вернется прежняя
+  if (http_server_start())
+    ota_confirm_firmware();
 
   // Время и погода: заставка показывает текущий этап, паузы по 1 с дают его прочитать
   update_screen_statusf("Синхронизация времени...\nIP: %s\n\n\nv. %s", ip.c_str(), BUILD_VERSION);
@@ -135,6 +156,8 @@ static void start_online_mode() {
   delay_ms(1000);
 
   update_screen_statusf("Обновление погоды...\nIP: %s\n\n\nv. %s", ip.c_str(), BUILD_VERSION);
+  // Во время заставки запрос выполняется прямо здесь: часов на экране еще нет
+  s_weather_requested = false;
   refresh_weather();
   delay_ms(1000);
 
@@ -160,8 +183,8 @@ static void start_config_mode() {
   wifi_start_ap();
   wifi_scan_start(); // К открытию страницы список сетей уже будет готов
   dns_server_start();
-  http_server_start();
-  ota_confirm_firmware();
+  if (http_server_start()) // Без веб-сервера новая прошивка не подтверждается
+    ota_confirm_firmware();
   s_config_start = millis();
   s_last_reconnect = s_config_start; // Первая фоновая попытка через RECONNECT_INTERVAL
 }
@@ -218,8 +241,9 @@ static void handle_config_mode() {
   if (millis() - last_display >= 1000) { // Раз в секунду
     last_display = millis();
     unsigned remaining = (CONFIG_TIMEOUT - elapsed) / 1000; // Осталось секунд
-    update_screen_statusf("НАСТРОЙКА\nСеть: %s\nIP: 192.168.4.1\n\nПерезагрузка через\n%u:%02u",
-                          wifi_get_ap_name(), remaining / 60, remaining % 60);
+    // Название и пароль точки доступа нужны, чтобы подключиться к часам с телефона
+    update_screen_statusf("НАСТРОЙКА\nСеть: %s\nПароль: %s\nIP: 192.168.4.1\n\nПерезагрузка через\n%u:%02u",
+                          wifi_get_ap_name(), wifi_get_ap_password(), remaining / 60, remaining % 60);
   }
   handle_config_reconnect();
 }
@@ -234,10 +258,10 @@ static void handle_network_tasks() {
     s_last_reconnect = millis(); // После обрыва 30 с отводится быстрым повторам драйвера
     // После ошибки погода запрашивается чаще
     uint32_t interval = s_weather_ok ? WEATHER_INTERVAL : WEATHER_RETRY_INTERVAL;
-    if (s_weather_requested || millis() - s_last_weather >= interval) {
-      refresh_weather();
-      update_ui_elements(true);
-      xSemaphoreGive(s_weather_done); // Веб-сервер может отправлять страницу
+    if (!s_weather_busy && (s_weather_requested || millis() - s_last_weather >= interval)) {
+      s_weather_requested = false; // Запрос принят
+      s_weather_busy = true;
+      xTaskNotifyGive(s_weather_task); // Сам запрос выполняет фоновая задача
     }
   } else if (millis() - s_last_reconnect >= RECONNECT_INTERVAL) {
     // Связи нет: новая попытка раз в 30 с
@@ -256,6 +280,9 @@ static void main_loop() {
     handle_config_mode();
   else
     handle_network_tasks();
+
+  if (s_weather_fresh.exchange(false))
+    update_ui_elements(true); // Новые значения погоды на экран
 
   update_wifi_indicator();
   if (!s_config_mode) // В режиме настройки основной экран закрыт
@@ -293,8 +320,11 @@ extern "C" void app_main() {
   tzset();
   s_weather_done = xSemaphoreCreateBinary(); // Сигнал для веб-сервера о готовой погоде
 
+  // Задача погоды: стек 8192 байта для HTTPS, приоритет 1, ядро 1 (экран работает на ядре 0)
+  xTaskCreatePinnedToCore(weather_task, "weather", 8192, nullptr, 1, &s_weather_task, 1);
   https_init(); // До первого запроса погоды и тревог
   settings_load(); // До дисплея: из настроек берется яркость
+  web_auth_init(); // Пароль страницы, сбрасывается после прошивки по USB
   display_init(settings.day_brightness);
   update_screen_statusf("Инициализация...\n\n\nv. %s", BUILD_VERSION);
   {

@@ -50,6 +50,8 @@ struct page_state_t {
   int rssi;                // Уровень сигнала этой сети, dBm
   bool setup_mode;         // Режим настройки (точка доступа): раздел Wi-Fi раскрыт
   bool saved;              // Настройки только что сохранены: показать сообщение
+  bool has_password;       // Задан пароль страницы
+  bool mismatch;           // Два поля нового пароля не совпали: показать сообщение
 };
 
 /**
@@ -59,5 +61,13 @@ struct page_state_t {
  * @param state Текущее состояние часов.
  */
 void write_index_page(PageWriter &s, const device_settings_t &settings, const page_state_t &state);
+
+/**
+ * @brief Формирует страницу входа с одним полем "Пароль".
+ * @param s Получатель HTML-кода.
+ * @param wrong Введен неверный пароль: показать сообщение.
+ * @param changed Пароль только что задан или изменен: попросить ввести его.
+ */
+void write_login_page(PageWriter &s, bool wrong, bool changed);
 
 #endif // WEB_PAGES_H

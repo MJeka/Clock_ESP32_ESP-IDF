@@ -1,3 +1,7 @@
+/**
+ * @file provider_om.h
+ * @brief Источник погоды Open-Meteo.
+ */
 #ifndef PROVIDER_OM_H
 #define PROVIDER_OM_H
 

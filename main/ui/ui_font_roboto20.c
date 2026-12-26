@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 20 px
  * Bpp: 4
- * Opts: --bpp 4 --size 20 --font /Users/jeka/SynologyDrive/ESP_STM_Arduino/ESP/Clock_ESP32/assets/Roboto-Bold.ttf -o /Users/jeka/SynologyDrive/ESP_STM_Arduino/ESP/Clock_ESP32/assets/ui_font_roboto20.c --format lvgl -r 0x20-0x7f --symbols 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя:,.₴|° --no-compress --no-prefilter
+ * Opts: --bpp 4 --size 20 --font ../assets/Roboto-Bold.ttf -o ../assets/ui_font_roboto20.c --format lvgl -r 0x20-0x7f --symbols 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя:,.₴|° --no-compress --no-prefilter
  ******************************************************************************/
 
 #include "ui.h"

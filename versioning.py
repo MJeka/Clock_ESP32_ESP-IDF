@@ -4,7 +4,9 @@
 Версия прошивки для сборки ESP-IDF. Вызывается из корневого CMakeLists.txt.
 
 Печатает версию в stdout (она выводится на заставке и в веб-интерфейсе) и
-обновляет номер в version.json.
+обновляет номер в version.json. Окончание -dirty означает, что сборка сделана из
+незакоммиченных изменений. Версия вычисляется при конфигурации CMake, поэтому
+перед выпуском надежнее выполнить: idf.py reconfigure build.
 """
 import os          # Пути к файлам
 import re          # Поиск текста по шаблону
@@ -32,9 +34,13 @@ def parse_release(text):
 
 def get_build_version():
     # Последний тег (или хеш коммита, если тегов нет). У старых тегов пометка убирается:
-    # 0.2.0-idf -> 0.2.0, 0.2.0-idf-3-gabc1234 -> 0.2.0-3-gabc1234
-    version = git_output("describe", "--tags", "--always") or "v0.0.0"
-    return version.replace(OLD_SUFFIX, "", 1)[:MAX_LENGTH]
+    # 0.2.0-idf -> 0.2.0, 0.2.0-idf-3-gabc1234 -> 0.2.0-3-gabc1234.
+    # Незакоммиченные изменения добавляют в конец -dirty
+    version = git_output("describe", "--tags", "--always", "--dirty") or "v0.0.0"
+    version = version.replace(OLD_SUFFIX, "", 1)
+    # Слишком длинная версия укорачивается в середине: пометка -dirty не теряется
+    mark = "-dirty" if version.endswith("-dirty") else ""  # Есть незакоммиченные изменения
+    return version.removesuffix(mark)[:MAX_LENGTH - len(mark)] + mark
 
 
 def update_version_file(path):
