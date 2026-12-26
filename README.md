@@ -8,7 +8,7 @@
 
 <p align="center"><em>This is a drawing of the screen, not a photo.</em></p>
 
-This is a smart clock with weather and air raid alerts, built on an **ESP32** with an **ST7789** display. It shows the time, the date and the temperature and humidity outside, and it is set up right from a browser on a phone or a computer.
+This is a smart clock with weather and air raid alerts, built on an **ESP32** with an **ST7789** display. It shows the time, the date and the temperature and humidity outside, and it is set up from a browser on a phone or a computer.
 
 The firmware is written with **ESP-IDF 5.5.3**.
 
@@ -22,8 +22,8 @@ The firmware is written with **ESP-IDF 5.5.3**.
 - 🌓 **Night mode**: at night the screen dims by itself, on a schedule of your choice.
 - 🌐 **Setup from a browser**: Wi-Fi, city and brightness are changed on the clock's own web page.
 - 🗣️ **Three languages**: the screen and the web page speak English, Russian and Ukrainian. Another language takes a single file.
-- 🛜 **Setup from a phone**: with no home network around, the clock starts its own Wi-Fi, and it can be set up straight from a phone.
-- 🔌 **Not afraid of outages**: the clock does not restart when the internet is gone, and time and weather come back by themselves once the connection returns.
+- 🛜 **Setup from a phone**: with no home network around, the clock starts its own Wi-Fi, and it can be set up from a phone.
+- 🔌 **Outages**: the clock does not restart when the internet is gone, and the time and weather update by themselves once the connection returns.
 - 🚦 **Network icon**: the top right corner shows at a glance whether Wi-Fi and the internet are there.
 - 🚨 **Air raid alerts**: an icon to the right of the date shows that there is an alert in the chosen city and what the threat is (alerts.in.ua).
 - 📲 **Wireless updates**: new firmware can be uploaded over Wi-Fi. If the new firmware fails to start, the clock goes back to the previous one.
@@ -79,17 +79,17 @@ The **SquareLine Studio** project of the clock screen: it opens with `Clock_ESP3
 
 ## 🌤️ Weather
 
-The clock asks for the weather every 15 minutes. If that fails, it tries again in 2 minutes, and when the city is changed, right away. While the request is going on, the clock works as usual. Until the first weather arrives, dashes are shown instead of temperature and humidity. The clock also receives the air pressure but does not display it.
+The clock asks for the weather every 15 minutes. After a failure it repeats the request in 2 minutes, and when the city is changed, right away. While the request is going on, the clock works as usual. Until the first weather arrives, dashes are shown instead of temperature and humidity. The clock also receives the air pressure but does not display it.
 
-Want another weather source? Implement the `WeatherProvider` interface from `weather_provider.h`, returning a `weather_data` structure.
+Another weather source is connected through the `WeatherProvider` interface from `weather_provider.h`, which returns a `weather_data` structure.
 
 ---
 
 ## 🚨 Air raid alerts
 
-Every 30 seconds the clock asks [alerts.in.ua](https://alerts.in.ua) whether there is an alert in the chosen city. This needs a free token, a personal access key. Tokens are issued through the [request form](https://alerts.in.ua/api-request) and entered on the clock's web page. The token is remembered and survives firmware updates. It can also be written into `ALERTS_TOKEN` before the build: that token is used as long as nothing has been entered on the page.
+Every 30 seconds the clock asks [alerts.in.ua](https://alerts.in.ua) whether there is an alert in the chosen city. This needs a free token, a personal access key. Tokens are issued through the [request form](https://alerts.in.ua/api-request) and entered on the clock's web page. The token is kept after firmware updates. It can also be written into `ALERTS_TOKEN` before the build: that token is used as long as nothing has been entered on the page.
 
-If the alert icon is not needed, it can be switched off on the web page. The alert block and the token field then disappear from the page too, and only the alert line at the bottom remains.
+The alert display is switched off on the web page. The alert block and the token field then disappear from the page, and only the alert line at the bottom remains. The alert state in words is always written at the bottom of the web page too.
 
 ![Alert icon to the right of the date](images/alert.en.png)
 
@@ -105,9 +105,7 @@ If the alert icon is not needed, it can be switched off on the web page. The ale
 
 *The icons in the table are drawn larger than on the screen.*
 
-The same information is written at the bottom of the web page.
-
-### City codes
+### 🏠 City codes
 
 The clock finds the alerts.in.ua codes of the chosen city by itself. The codes are stored in `main/include/cities_db.h`, one line per city:
 
@@ -128,7 +126,7 @@ The clock shows an alert if it is declared for at least one of the three codes. 
 - **Kharkiv, Zaporizhzhia** — no raion: alerts in these cities are declared separately from it.
 - **Cities of Crimea** — only the code of the whole of Crimea.
 
-The city you need is not on the list? Add a line with its codes from the [list of UIDs](https://devs.alerts.in.ua/), update the firmware and pick that city on the web page.
+If the city you need is not on the list, add a line with its codes from the [list of UIDs](https://devs.alerts.in.ua/), update the firmware and pick that city on the web page.
 
 > [!WARNING]
 > The data may be delayed. The clock does not replace the siren or the official app.
@@ -137,7 +135,7 @@ The city you need is not on the list? Add a line with its codes from the [list o
 
 ## 🚦 Network icon
 
-A small Wi-Fi icon (14x11 px) in the top right corner of the screen tells whether the connection is all right:
+A small Wi-Fi icon (14x11 px) in the top right corner of the screen shows the state of the connection:
 
 | Looks like | Icon | Wi-Fi | Internet |
 | :---: | :--- | :---: | :---: |
@@ -147,14 +145,14 @@ A small Wi-Fi icon (14x11 px) in the top right corner of the screen tells whethe
 
 *The icons in the table are drawn larger than on the screen.*
 
-The clock checks the internet on its own: it briefly connects to `1.1.1.1`, and if that fails, to `8.8.8.8` (port 443, no data is sent). With the internet up, the check runs every 30 seconds, without it, every 10 seconds. So the icon does not change instantly: a lost internet connection shows up within about 35 seconds, a restored one within about 15.
+The clock checks internet access on its own: it briefly connects to `1.1.1.1`, and if that fails, to `8.8.8.8` (port 443, no data is sent). With the internet up, the check runs every 30 seconds, without it, every 10 seconds. So the icon does not change instantly: a lost internet connection shows up within about 35 seconds, a restored one within about 15.
 
 ---
 
 ## 🛠️ What you need
 
 - **ESP-IDF 5.5.3**. The LVGL, ArduinoJson and mDNS libraries are downloaded automatically during the first build.
-- **Hardware**: an ESP32 with 8 MB of flash, an ST7789 display (240x320) and, optionally, an XPT2046 touchscreen.
+- **Hardware**: an ESP32 (WeAct ESP32-D0WD-V3) with 8 MB of flash, an ST7789 display (240x320) and, optionally, an XPT2046 touchscreen.
 
 ---
 
@@ -224,7 +222,7 @@ This setting applies until a language is picked on the page itself.
 
 ### How a language file looks
 
-It is a plain text file. Every line holds a key, the `=` sign and the text a person will see. Lines starting with `#` are notes for people, empty lines are there for readability. Neither affects the clock. Here is a piece of `en.txt`:
+It is a plain text file. Every line holds a key, the `=` sign and the text a person will see. Here is a piece of `en.txt`:
 
 ```
 # Name of the language on the button
@@ -290,9 +288,9 @@ What is on the page:
 
 During an alert a red or yellow block appears at the top of the page (there is no alert in the snapshot). The page is dark: on a phone the blocks go one under another, on a wide screen in two columns.
 
-An open page does not need reloading to show fresh information: every 30 seconds it updates the alert, the weather code and the weather time by itself. "Updated" at the bottom shows when that last happened. Everything else (city, network, settings, network list) changes only after reloading the page or pressing a button.
+An open page updates the alert, the weather code and the weather time by itself every 30 seconds. "Updated" at the bottom shows when that last happened. Everything else (city, network, settings, network list) changes only after reloading the page or pressing a button.
 
-If the language is switched in another tab or on another device, an open page (the login page too) changes its language by itself, within 30 seconds or right away on returning to the tab. Nothing typed gets lost: while there are unsaved changes or the cursor is in a field, the page waits.
+If the language is switched in another tab or on another device, an open page (the login page too) changes its language by itself, within 30 seconds or right away on returning to the tab. While there are unsaved changes or the cursor is in a field, the page does not reload.
 
 > [!WARNING]
 > By default the page has no password. And even with a password the data travels unencrypted, so it is not a good idea to open the clock to the internet.
@@ -301,7 +299,7 @@ If the language is switched in another tab or on another device, an open page (t
 
 ## 🔑 Passwords
 
-The clock has three different passwords:
+The clock has three different passwords.
 
 | Password | Value | Where it is set |
 | :--- | :--- | :--- |
@@ -313,18 +311,18 @@ The clock has three different passwords:
 
 It is needed when setting up the clock from a phone. `XXXX` in the network name is the last two bytes of the board's MAC address, so every clock has its own characters. The password is the word `clock` followed by the same four characters. For example, the password of the `ESP-CLOCK-1A2B` network is `clock1A2B`.
 
-There is no need to remember them: the name and the password are written on the clock screen. This only keeps out passers-by, since the password is easy to guess from the network name. The rule itself can be changed only in the code: `AP_PASSWORD_PREFIX` in `main/wifi_manager.cpp` (the password must be at least 8 characters long).
+The name and the password are written on the clock screen. This only keeps out passers-by, as the password is easy to guess from the network name. The rule itself can be changed only in the code: `AP_PASSWORD_PREFIX` in `main/wifi_manager.cpp` (the password must be at least 8 characters long).
 
 ### Password for updating over Wi-Fi (OTA)
 
-This password keeps strangers from uploading their firmware into the clock. Unless changed, it is `clockota`, and anyone who has read this description knows it. It is better to make up your own and write it into the `OTA_PASSWORD` line of `secrets.h` (the line has to be uncommented). `ota_upload.py` reads the password from the same file, so there is no need to type it by hand.
+This password keeps strangers from uploading their firmware into the clock. By default it is `clockota`, so it is better to make up another one and write it into the `OTA_PASSWORD` line of `secrets.h` (the line has to be uncommented). `ota_upload.py` reads the password from the same file.
 
-**How to change the password.** The clock checks the password of the firmware it is running right now. So the new firmware has to be handed over first, using the old password. No cable is needed:
+**How to change the password.** The clock checks the password of the firmware it is running now. So the new firmware has to be handed over first, using the old password. This is done over Wi-Fi:
 
 1. Write the new `OTA_PASSWORD` into `secrets.h` (or comment the line out to go back to the default one).
 2. Build the firmware: `idf.py build`.
 3. Upload it, using the **old** password: `python3 ota_upload.py --password OLD_PASSWORD` (`clockota` if it was the default one).
-4. Done. From now on `python3 ota_upload.py` takes the new password from `secrets.h` by itself.
+4. From now on `python3 ota_upload.py` takes the new password from `secrets.h`.
 
 **If the old password is forgotten,** flash the clock over USB (`idf.py -p PORT flash`). The settings stay, and the password from `secrets.h` takes effect.
 
@@ -335,34 +333,34 @@ The OTA password travels over the home network unencrypted.
 
 ### Web page password
 
-At first there is none: anyone connected to the home network can open the clock's page. To close that, open the "Page password" section on the page, type a new password into both fields and press "SET PASSWORD". Any 4–32 characters will do: Latin letters, digits, symbols. Two fields guard against typos: if they do not match, the page says so and changes nothing.
+Initially there is no password: anyone connected to the home network can open the clock's page. To close that, set a password in the "Page password" section. Any password of 4 to 32 characters will do: Latin letters, digits, symbols.
 
 ![The "Page password" section without and with a password](images/web_password.en.png)
 
 *Left: no password set. Right: password set.*
 
-Right after that the page asks for the new password, and from then on it asks everyone who opens the clock in a browser. The login page has one field, "Password". Until the password is entered, nothing can be viewed or pressed.
+Right after that the page asks for the new password, and from then on it asks everyone who opens the clock in a browser. Until the password is entered, nothing can be viewed or pressed.
 
 ![Login page with a single "Password" field](images/web_login.en.png)
 
 *This is what the login page looks like.*
 
-The browser remembers the login until the browser is closed. After the clock restarts, the password has to be entered again.
+The browser remembers the login until it is closed. After the clock restarts, the password has to be entered again.
 
 **Changing or removing the password** is possible only for someone already logged in. To change it, type a new password into both fields of the "Page password" section. To remove it, leave both fields empty and save, or press "Remove password".
 
-**Forgot the password? No harm done.** Flashing over USB resets it:
+**Password reset:** the password is reset by flashing over USB:
 
 1. Connect the clock to a computer with a cable.
 2. From the project folder, flash it, giving your own port:
    ```bash
    idf.py -p /dev/cu.usbserial-110 flash
    ```
-   The same version that is already installed will do. It has to be the `flash` command: `app-flash` does not reset the password.
+   The same version that is already installed will do. The command must be `flash`: `app-flash` does not reset the password.
 3. When the clock has started, open its page. No password is asked any more.
 4. Set a new one in the "Page password" section.
 
-Wi-Fi, city, brightness and token all stay where they were.
+Wi-Fi, city, brightness and token are kept.
 
 **An update over Wi-Fi does not reset the password,** and neither does an ordinary restart or a power cut. The password is reset by flashing over USB, and removed on the page itself after logging in or by a "Full reset".
 
@@ -393,8 +391,8 @@ Then upload the firmware into the clock the way that suits you:
    ```
 
 > [!NOTE]
-> - The computer cannot find `Clock-ESP32.local`? Give the clock's address directly: `--host 192.168.1.50` (an example, use the IP of your clock).
-> - If the OTA password was changed, see [Passwords](#-passwords): the clock still expects the old one.
+> - If the computer cannot find `Clock-ESP32.local`, give the clock's address directly: `--host 192.168.1.50` (an example, use the IP of your clock).
+> - If the OTA password was changed, see [Passwords](#-passwords): the clock still expects the old password.
 > - If the web server or the network (home or access point) fails to start after an update over Wi-Fi, the previous firmware comes back at the next power-on. The same happens if the clock is switched off before it has connected.
 
 ---
@@ -403,7 +401,7 @@ Then upload the firmware into the clock the way that suits you:
 
 - **`dev`** — where the work goes on: changes are made and tried on the clock.
 - **`main`** — finished versions only.
-- A **tag** (for example `0.2.0`) marks every release, so that it can always be returned to. Older tags end in `-idf`: `0.1.6-idf` and `0.1.7-idf`.
+- A **tag** (for example `0.2.0`) marks every release. Older tags end in `-idf`: `0.1.6-idf` and `0.1.7-idf`.
 
 Once the changes in `dev` are committed and tested, one command makes the release:
 ```bash
