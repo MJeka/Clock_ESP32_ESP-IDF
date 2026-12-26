@@ -344,7 +344,8 @@ bool http_server_start() {
       {"/set_language", HTTP_POST, with_password<handle_set_language>, nullptr},
       {"/login", HTTP_POST, handle_login, nullptr}, // Сам вход открыт всегда
       // Обновление защищено своим паролем OTA, пароль страницы здесь не нужен
-      {"/ota", HTTP_POST, ota_post_handler, nullptr},
+      {"/ota", HTTP_GET, ota_get_handler, nullptr},   // Число для шифрования передачи
+      {"/ota", HTTP_POST, ota_post_handler, nullptr}, // Зашифрованная прошивка
   };
 
   httpd_config_t config = HTTPD_DEFAULT_CONFIG(); // Порт 80 и остальные значения по умолчанию

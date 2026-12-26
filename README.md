@@ -329,7 +329,7 @@ This password keeps strangers from uploading their firmware into the clock. By d
 > [!IMPORTANT]
 > **Flashing over USB also resets the web page password.**
 
-The OTA password travels over the home network unencrypted.
+The OTA password is not sent over the home network, and the firmware is sent encrypted.
 
 ### Web page password
 

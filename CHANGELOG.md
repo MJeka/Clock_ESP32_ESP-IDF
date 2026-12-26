@@ -2,6 +2,11 @@
 
 **English** · [Русский](CHANGELOG.ru.md) · [Українська](CHANGELOG.uk.md) · [README](README.md)
 
+## 0.2.2 (26.12.2026)
+
+### Changed
+- Firmware is sent over Wi-Fi encrypted, and the password is not sent over the network. Moving from 0.2.1 takes one upload with the old script: `git show 0.2.1:ota_upload.py > ota_old.py`, then `python3 ota_old.py`.
+
 ## 0.2.1 (26.12.2026)
 
 ### Added
