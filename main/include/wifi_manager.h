@@ -7,7 +7,7 @@
 
 #include <string> // Строки для списка сетей
 
-/** Состояния поиска сетей (значения те же, что у WiFi.scanComplete() в Arduino) */
+/** Состояния поиска сетей: идет, не запускался или число найденных сетей */
 static const int WIFI_SCAN_IDLE = -2;    // Поиск не запускался
 static const int WIFI_SCAN_RUNNING = -1; // Поиск выполняется
 

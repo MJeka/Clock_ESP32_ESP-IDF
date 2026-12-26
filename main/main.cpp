@@ -59,7 +59,7 @@ static std::atomic<uint32_t> s_last_weather{0};   // Время последне
 static uint32_t s_config_start = 0;       // Время запуска режима настройки
 static uint32_t s_last_reconnect = 0;     // Время последней попытки подключения
 
-/** @brief Время работы в миллисекундах (аналог millis() в Arduino). */
+/** @brief Время работы в миллисекундах с запуска часов. */
 static uint32_t millis() { return (uint32_t)(esp_timer_get_time() / 1000); }
 
 /** @brief Пауза в миллисекундах; остальные задачи продолжают работать. */

@@ -17,7 +17,6 @@
 ### Fixed
 - The screen no longer freezes while the clock is asking for the weather.
 - If the web page of the clock does not start after an update, the clock returns to the previous firmware.
-- On the home network, opening a page the clock does not have (for example `http://Clock-ESP32.local/test`) now shows the settings page. Before, the browser showed nothing.
 
 ### Removed
 - Paths from the developer's computer and links nobody used were removed from the project files.

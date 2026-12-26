@@ -19,7 +19,7 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_8mb.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # --- Компиляция ---
-# Оптимизация по размеру, как в Arduino Core
+# Оптимизация по размеру
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 
 # --- FreeRTOS ---
@@ -39,7 +39,7 @@ CONFIG_LWIP_SNTP_MAX_SERVERS=2
 # Браузеры телефонов отправляют длинные заголовки: 2048 байт
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
 
-# --- LVGL (настройки те же, что в lv_conf.h Arduino-версии) ---
+# --- LVGL ---
 # Настройки берутся отсюда, а не из lv_conf.h
 CONFIG_LV_CONF_SKIP=y
 # Цвет RGB565, байты меняет местами драйвер дисплея

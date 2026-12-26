@@ -10,7 +10,7 @@
 #include <string.h>    // strlcpy
 
 static const char *TAG = "SETTINGS"; // Метка сообщений в Serial
-static const char *NVS_NAMESPACE = "wifi-config"; // То же пространство имен, что в Arduino-версии
+static const char *NVS_NAMESPACE = "wifi-config"; // Пространство имен настроек, не менять
 
 /** Значения по умолчанию: Киев, яркость 255 / 20, ночь с 22 до 7 часов, значок тревоги включен */
 device_settings_t settings = {"", "", "", 50.4501f, 30.5234f, 255, 20, 22, 7, 1, ""};

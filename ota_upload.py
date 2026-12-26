@@ -3,10 +3,8 @@
 """
 Прошивка часов по Wi-Fi.
 
-  python3 ota_upload.py                   на часах уже прошивка ESP-IDF
-  python3 ota_upload.py --from-arduino    на часах еще Arduino-версия
-  python3 ota_upload.py --file FILE.bin   другой файл, например firmware.bin
-                                          Arduino-версии для возврата к ней
+  python3 ota_upload.py                   залить собранную прошивку
+  python3 ota_upload.py --file FILE.bin   залить другой файл
   python3 ota_upload.py --password OLD    на часах еще другой пароль (после смены)
 
 Пароль и имя часов берутся из main/include/secrets.h. Если OTA_PASSWORD там
@@ -16,14 +14,11 @@ import argparse    # Параметры командной строки
 import http.client # Передача файла по HTTP
 import os          # Пути к файлам
 import re          # Поиск текста по шаблону
-import subprocess  # Запуск внешних программ
 import sys         # Вывод и завершение с ошибкой
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))  # Корень проекта
 SECRETS_PATH = os.path.join(PROJECT_DIR, "main", "include", "secrets.h")  # Пароль и имя часов
 FIRMWARE_PATH = os.path.join(PROJECT_DIR, "build", "Clock_ESP32.bin")        # Готовая прошивка
-# Загрузчик протокола ArduinoOTA из установленного PlatformIO
-ESPOTA_PATH = os.path.expanduser("~/.platformio/packages/framework-arduinoespressif32/tools/espota.py")
 
 MAX_SIZE = 0x330000    # Размер раздела прошивки, байт (partitions_8mb.csv)
 IMAGE_MAGIC = 0xE9     # Первый байт прошивки ESP32
@@ -41,13 +36,6 @@ def read_secret(name, text, default=None):
     if not match:
         sys.exit(f"[OTA] {name} not found in {SECRETS_PATH}")
     return match.group(1)
-
-
-def upload_arduino(host, path, password):
-    # Первый переход: Arduino-версия принимает прошивку по протоколу ArduinoOTA
-    if not os.path.exists(ESPOTA_PATH):
-        sys.exit(f"[OTA] espota.py not found: {ESPOTA_PATH}")
-    return subprocess.call([sys.executable, ESPOTA_PATH, "-i", host, "-p", "3232", f"--auth={password}", "-r", "-f", path])
 
 
 def upload_http(host, path, password):
@@ -95,7 +83,6 @@ def main():
     parser = argparse.ArgumentParser(description="Clock_ESP32 Wi-Fi firmware upload")
     parser.add_argument("--host", default=read_secret("OTA_HOSTNAME", secrets) + ".local", help="clock IP address or name")
     parser.add_argument("--file", default=FIRMWARE_PATH, help="firmware .bin file")
-    parser.add_argument("--from-arduino", action="store_true", help="the clock still runs the Arduino firmware")
     parser.add_argument("--password", help="password the clock expects now, if it differs from secrets.h")
     args = parser.parse_args()
 
@@ -107,12 +94,10 @@ def main():
     if magic != bytes([IMAGE_MAGIC]) or os.path.getsize(args.file) > MAX_SIZE:
         sys.exit(f"[OTA] Not a valid ESP32 firmware: {args.file}")
 
-    # Способ передачи зависит от прошивки, которая сейчас на часах
     print(f"[OTA] {args.file} -> {args.host}")
-    upload = upload_arduino if args.from_arduino else upload_http
     # Часы проверяют пароль своей текущей прошивки: после смены он задается вручную
     password = args.password or read_secret("OTA_PASSWORD", secrets, DEFAULT_PASSWORD)
-    sys.exit(upload(args.host, args.file, password))
+    sys.exit(upload_http(args.host, args.file, password))
 
 
 if __name__ == "__main__":

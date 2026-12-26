@@ -11,7 +11,6 @@ sdkconfig.old
 .cache/
 cache/
 backup/
-_old_arduino_project/
 SquareLine/
 firmware.bin
 Themes.slt

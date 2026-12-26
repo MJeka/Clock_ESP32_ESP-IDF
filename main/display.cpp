@@ -150,7 +150,7 @@ static void init_panel() {
   vTaskDelay(pdMS_TO_TICKS(120)); // После сброса ST7789 требует до 120 мс
   ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));
 
-  // Напряжения и гамма из TFT_eSPI: без них оттенки отличаются от Arduino-версии
+  // Напряжения и гамма из TFT_eSPI: без них оттенки получаются неверными
   struct PanelRegister {
     uint8_t cmd;      // Регистр ST7789
     uint8_t data[14]; // Значения

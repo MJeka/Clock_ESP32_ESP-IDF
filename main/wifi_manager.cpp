@@ -123,7 +123,7 @@ void wifi_init() {
   s_networks_mutex = xSemaphoreCreateMutex();
   ESP_ERROR_CHECK(s_networks_mutex != nullptr ? ESP_OK : ESP_ERR_NO_MEM);
 
-  // Имя точки доступа из последних байтов MAC, как в Arduino-версии: (uint16_t)(MAC >> 32)
+  // Имя точки доступа из последних байтов MAC: это старшие 16 бит MAC, (uint16_t)(MAC >> 32)
   uint8_t mac[6]; // MAC-адрес, 6 байт
   ESP_ERROR_CHECK(esp_efuse_mac_get_default(mac));
   snprintf(s_ap_name, sizeof(s_ap_name), "ESP-CLOCK-%02X%02X", mac[5], mac[4]);
